@@ -126,8 +126,17 @@ def test_unknown_container_unknown_everything(tmp_path: Path) -> None:
     assert len(result.unknown_reasons) == 4
 
 
+def test_dji_osv_lrf_suffixes_are_video(tmp_path: Path) -> None:
+    """Osmo 360 containers (.OSV/.LRF) are ISO-BMFF — live-verified 2026-12-10."""
+    for name in ("CAM_20260906123039_0001_D_O001.OSV", "CAM_20260906123039_0001_D_O001.LRF"):
+        path = tmp_path / name
+        path.write_bytes(make_dji_mp4_bytes(serial=None))
+        result = probe_file(path)
+        assert result.profile.kind is MediaKind.VIDEO, name
+        assert (result.profile.width, result.profile.height) == (3840, 2160)
+
+
 def test_braw_probe(tmp_path: Path) -> None:
-    """BRAW = video kind; slate keys give vendor/model, gamma via vendored BMD detector."""
     path = tmp_path / "A047_08271058_C001.braw"
     path.write_bytes(make_braw_bytes())
     result = probe_file(path)

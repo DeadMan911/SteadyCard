@@ -77,7 +77,30 @@
   4K/2ch/16bit → `cam1 gh7 vlog 4K` (алиас `DC-` добавлен). Sidecar-XML
   на карте нет — детект только из контейнера, работает.
 
-**Blackmagic live (архив, BRAW):**
+**DJI Osmo Pocket 4 (`/Volumes/SD_Card`, read-only, 2026-12-10):**
+
+- Ключи DJI читаются живьём: `CameraModel=PP-041`,
+  `CameraSerialNumber=ANHXP7B002CM9X` (настоящий серийник — не placeholder),
+  `ColorGammaSxS=D-Log` → gamma dlog. Проба: 4K, 2ch/16bit/48k.
+  План: `cam1 pp041 dlog 4K`.
+- Q13 (владельцу): алиас токена для `PP-041` — `pocket4` / `osmopocket4` /
+  оставить `pp041`? (без живого решения остаётся код модели).
+
+**Osmo Nano / Osmo 360 (архив владельца, read-only, 2026-12-10):**
+
+- Osmo Nano MP4: gamma D-Log M через djmd (канон), модели в метаданных
+  нет → `cam1 unknown dlogm 4K` (честно). Расширение детекта djmd до
+  модели = правка канона (только через sync_core/upstream, T2).
+- Osmo 360 8K: `.OSV`/`.LRF` — ISO-BMFF (`ftyp isom`, живьём) → добавлены
+  в видео-суффиксы. OSV: D-Log M, 3840×3840 → 4K; LRF: D-Log M, 2048×1024
+  → FullHD (low-res прокси OSV, парный по стему). WAV: 2ch/16bit.
+- Q14 (владельцу): класс разрешения OSV по контейнеру = 4K (3840×3840),
+  хотя съёмка 8K 360 — оставить честно по контейнеру?
+- Q15 (владельцу): считать ли `.lrf` прокси парного `.osv` (в Resolve-
+  режиме → `Proxy/<имя>.LRF`)? Сейчас LRF копируется как отдельное видео
+  в свою папку.
+- Q16: Nano/360 модель из метаданных не читают → папки с `unknown`;
+  ок или разбирать djmd глубже (правка канона)?
 - Живые .braw прочитаны (BMPCC 4K, BMD Film Gen 5, 4K, 2ch/16bit);
   серийника нет (D2). Прокси Blackmagic Proxy Generator (`Proxy/<имя
   оригинала>.mov`) совпадают с Resolve-режимом MediaIngest — D13
