@@ -101,3 +101,35 @@ def test_unknown_container_unknown_everything(tmp_path: Path) -> None:
     result = probe_file(path)
     assert result.profile.kind is MediaKind.UNKNOWN
     assert len(result.unknown_reasons) == 4
+
+
+def test_sony_sidecar_identity_from_live_layout(tmp_path: Path) -> None:
+    """Live-verified 2026-12-10 on the owner's XAVC-S card (Air9265 + M01.xml):
+    the sidecar NRT XML carries Device manufacturer/modelName; the serial
+    4294967295 (0xFFFFFFFF) is a placeholder and is ignored."""
+    clip = tmp_path / "M4ROOT" / "CLIP"
+    clip.mkdir(parents=True)
+    (clip / "Air9265.MP4").write_bytes(make_plain_mp4_bytes())
+    (clip / "Air9265M01.XML").write_bytes(
+        b'<?xml version="1.0"?><NonRealTimeMeta>'
+        b'<Device manufacturer="Sony" modelName="ILCE-7SM3" serialNo="4294967295"/>'
+        b"</NonRealTimeMeta>"
+    )
+    result = probe_file(clip / "Air9265.MP4")
+    assert result.profile.device.vendor == "Sony"
+    assert result.profile.device.model == "ILCE-7SM3"
+    assert result.profile.device.serial is None  # placeholder ignored
+    assert result.model_reason is None
+
+
+def test_sony_sidecar_real_serial_is_kept(tmp_path: Path) -> None:
+    clip = tmp_path / "CLIP"
+    clip.mkdir(parents=True)
+    (clip / "C0001.MP4").write_bytes(make_plain_mp4_bytes())
+    (clip / "C0001M01.XML").write_bytes(
+        b'<NonRealTimeMeta><Device manufacturer="Sony"'
+        b' modelName="ILME-FX30" serialNo="0123456"/></NonRealTimeMeta>'
+    )
+    result = probe_file(clip / "C0001.MP4")
+    assert result.profile.device.model == "ILME-FX30"
+    assert result.profile.device.serial == "0123456"

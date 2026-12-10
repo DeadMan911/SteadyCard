@@ -32,6 +32,7 @@ __all__ = [
     "folder_name",
     "gamma_short_token",
     "group_key",
+    "is_sidecar_of",
     "model_token",
     "plan_folders",
     "resolution_class",
@@ -41,6 +42,22 @@ __all__ = [
 _ILLEGAL: Final = re.compile(r'[\\/:*?"<>|]')
 _WHITESPACE: Final = re.compile(r"\s+")
 _SLUG_STRIP: Final = re.compile(r"[^0-9a-z]+")
+_SIDECAR_TAIL_RE: Final = re.compile(r"(?:M\d+|[ _-]?\d+)?", re.IGNORECASE)
+
+
+def is_sidecar_of(video: Path, candidate: Path) -> bool:
+    """Does ``candidate`` (XML sidecar) belong to ``video``?
+
+    Proven tail patterns (owner archive 2026-12-10): same stem; Sony
+    ``Air9265.MP4`` → ``Air9265M01.XML`` (stem + ``M<NN>``); DJI numeric
+    tails ``_NNN``.  Unrelated XML never matches.
+    """
+    stem = video.stem.lower()
+    other = candidate.stem.lower()
+    if not other.startswith(stem):
+        return False
+    tail = other[len(stem) :]
+    return bool(_SIDECAR_TAIL_RE.fullmatch(tail))
 
 
 class MediaKind(StrEnum):
@@ -141,8 +158,22 @@ _GAMMA_SHORT: Final[dict[str, str]] = {
 
 
 def model_token(model: str | None) -> str:
-    """Short lowercase model token from metadata (``Pocket 4P`` → ``pocket4p``)."""
-    return _slug(model) or "unknown"
+    """Short lowercase model token from metadata (``Pocket 4P`` → ``pocket4p``).
+
+    Sony marketing aliases (live-verified pattern, owner archive style):
+    ``ILCE-7SM3`` → ``a7s3``, ``ILME-FX3`` → ``fx3``.  Aliases affect the
+    folder token only — device identity (:class:`DeviceKey`) keeps the full
+    metadata string, so grouping/serial logic never changes.
+    """
+    if not model:
+        return "unknown"
+    aliased = _MODEL_ALIAS_RE.sub(lambda m: f"a7s{m.group(1)}", model.strip())
+    aliased = _FX_MODEL_ALIAS_RE.sub(lambda m: f"fx{m.group(1)}", aliased)
+    return _slug(aliased) or "unknown"
+
+
+_MODEL_ALIAS_RE: Final = re.compile(r"^ILCE-7SM(\d)$", re.IGNORECASE)
+_FX_MODEL_ALIAS_RE: Final = re.compile(r"^ILME-FX(\d+)$", re.IGNORECASE)
 
 
 def folder_name(profile: FileProfile, number: int) -> str:

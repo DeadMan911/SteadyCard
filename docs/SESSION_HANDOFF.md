@@ -50,6 +50,18 @@
 2. WAV/BWF от Zoom F3 и DJI Mic (Q9: модель/дата из bext).
 По приходу путей: read-only probe, таблица «читается/нет», правки по факту.
 
+### Живой прогон на карте Sony XAVC-S (2026-12-10, read-only)
+
+- Владелец подключил карту `/Volumes/Untitled` (USB, ExFAT, M4ROOT).
+- Read-only probe без копирования, 3 файла (352 на карте не тронуты):
+  - `Air9265.MP4`: gamma S-Log3.Cine (NRT), 4K, 2ch/16bit/48k, модель
+    `ILCE-7SM3` — из sidecar `M01.xml` (Q8 закрыт); план: `cam1 a7s3 slog3cine 4K`;
+  - SUB-прокси `Air9471S03.MP4`: Rec.709/FullHD, модель не читается (sidecar
+    нет) → `cam2 unknown rec709 FullHD` (честно).
+- Коммиты: probe-sidecar + алиасы модели. Q10 открыт: `slog3cine` vs слияние
+  с `slog3` (ручной стиль владельца). Q9 (Zoom F3/DJI Mic bext) — ждёт карту
+  рекордера.
+
 ### Следующий шаг
 
 M3 (вотчер карт) — после приёмки M2 владельцем. Публикаций нет.

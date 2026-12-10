@@ -120,6 +120,15 @@ def test_model_token() -> None:
     assert model_token("///") == "unknown"
 
 
+def test_model_token_sony_marketing_aliases() -> None:
+    """Live-verified 2026-12-10 (owner's XAVC-S card): ILCE-7SM3 → a7s3."""
+    assert model_token("ILCE-7SM3") == "a7s3"
+    assert model_token("ILME-FX3") == "fx3"
+    assert model_token("ILME-FX30") == "fx30"
+    assert model_token("ILCE-7SM4") == "a7s4"  # same deterministic pattern
+    assert model_token("Pocket 4P") == "pocket4p"  # non-Sony untouched
+
+
 # ---- D9 rendering (owner hand-style, live archive /Volumes/Sources/!2026) --
 
 

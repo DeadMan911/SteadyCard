@@ -15,16 +15,14 @@ from __future__ import annotations
 
 import contextlib
 import json
-import re
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final
 
 from .headers import ProbeResult, probe_file
-from .naming import MediaKind, group_key, model_token, plan_folders
+from .naming import MediaKind, group_key, is_sidecar_of, model_token, plan_folders
 
 __all__ = [
     "LEDGER_NAME",
@@ -154,19 +152,6 @@ def build_plan(
     return plan
 
 
-def _is_sidecar_of(video: Path, candidate: Path) -> bool:
-    """``<videostem>.xml`` or Sony ``M<NN>`` / DJI numeric tails (live-verified)."""
-    stem = video.stem.lower()
-    other = candidate.stem.lower()
-    if not other.startswith(stem):
-        return False
-    tail = other[len(stem) :]
-    return bool(_SIDECAR_TAIL_RE.fullmatch(tail))
-
-
-_SIDECAR_TAIL_RE: Final = re.compile(r"(?:M\d+|[ _-]?\d+)?", re.IGNORECASE)
-
-
 def _sidecar_entries(
     card: Path,
     root: Path | None,
@@ -188,7 +173,7 @@ def _sidecar_entries(
     sidecars = [
         p
         for p in video.parent.iterdir()
-        if p.is_file() and p != video and p.suffix.lower() == ".xml" and _is_sidecar_of(video, p)
+        if p.is_file() and p != video and p.suffix.lower() == ".xml" and is_sidecar_of(video, p)
     ]
     entries: list[PlanEntry] = []
     for sidecar in sorted(sidecars):

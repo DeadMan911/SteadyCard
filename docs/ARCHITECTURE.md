@@ -203,6 +203,21 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
   (нужен живой образец a7s3/FX3).
 - Q9. Модель/серийник для Zoom F3 / DJI Mic из BWF `bext Originator` —
   проверить на живых WAV рекордеров (сейчас модель `Unknown` честно).
+- Q10 (живая карта 2026-12-10): S-Log3.Cine → токен `slog3cine` (контракт)
+  или сливать с `slog3`, как в ручных папках владельца? Слияние смешает
+  S-Log3 и S-Log3.Cine одного устройства в одну папку.
+
+Живые находки (карта Sony XAVC-S `/Volumes/Untitled`, read-only, 2026-12-10):
+
+- Q8 ЗАКРЫТ: sidecar `M01.xml` содержит
+  `<Device manufacturer modelName serialNo/>` — модель читается
+  (ILCE-7SM3); серийник `4294967295` (0xFFFFFFFF) — placeholder, не
+  серийник, игнорируется (D2 действует). Реализовано в `headers.py`
+  (`_read_sony_sidecar_identity`), правило совпадения sidecar —
+  `naming.is_sidecar_of`. Маркетинговые алиасы модели (только токен папки,
+  идентичность не меняется): `ILCE-7SM3` → `a7s3`, `ILME-FX<N>` → `fx<N>`.
+- SUB-прокси (Sony `S03.MP4`, FullHD Rec.709) не имеют sidecar → честная
+  отдельная папка `cam2 unknown rec709 FullHD` (модель в прокси не читается).
 
 ## 9. Риски
 

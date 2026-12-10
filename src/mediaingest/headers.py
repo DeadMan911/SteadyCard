@@ -31,7 +31,7 @@ from typing import BinaryIO, Final
 from .detect import Detection, detect
 from .detect import boxes as boxes_mod
 from .detect.registry import FAMILIES, FamilyStatus
-from .naming import DeviceKey, FileProfile, MediaKind
+from .naming import DeviceKey, FileProfile, MediaKind, is_sidecar_of
 
 __all__ = ["ProbeResult", "default_families", "probe_file"]
 
@@ -215,7 +215,43 @@ def _probe_identity(p: Path) -> tuple[str | None, str | None, str | None, str | 
     vendor, model = _read_p2_identity(p)
     if vendor is not None:
         return vendor, model, None, None
+    sidecar = _read_sony_sidecar_identity(p)
+    if sidecar is not None:
+        return sidecar
     return None, None, None, "ключи модели/серийника в контейнере отсутствуют"
+
+
+def _read_sony_sidecar_identity(p: Path) -> tuple[str, str, str | None, str | None] | None:
+    """``<Device manufacturer modelName serialNo/>`` from the Sony sidecar XML.
+
+    Live-verified on the owner's XAVC-S card (2026-12-10, ``Air9265M01.XML``):
+    Sony clips carry ``M01``-suffixed NRT sidecars whose Device element names
+    the camera.  The serial ``4294967295`` (0xFFFFFFFF) is a placeholder, not
+    a real serial — it is ignored (device stays card-scoped, D2).
+    """
+    try:
+        for candidate in p.parent.iterdir():
+            if candidate.suffix.lower() != ".xml" or not is_sidecar_of(p, candidate):
+                continue
+            text = candidate.read_text(encoding="utf-8", errors="replace")[:_SIDECAR_LIMIT]
+            device = _SONY_DEVICE_RE.search(text)
+            if device is None:
+                continue
+            serial = device.group("serial")
+            if serial == "4294967295":
+                serial = None
+            return device.group("vendor"), device.group("model"), serial, None
+    except OSError:
+        return None
+    return None
+
+
+_SONY_DEVICE_RE: Final = re.compile(
+    r'<Device\s+manufacturer="(?P<vendor>[^"]+)"\s+modelName="(?P<model>[^"]+)"'
+    r'(?:\s+serialNo="(?P<serial>[^"]*)")?',
+    re.IGNORECASE,
+)
+_SIDECAR_LIMIT: Final = 1024 * 1024
 
 
 def _read_keys(p: Path) -> dict[str, str]:
