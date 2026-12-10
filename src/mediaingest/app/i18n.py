@@ -23,10 +23,55 @@ _en: dict[str, str] = {
     "Как в системе": "System default",
     "Язык интерфейса": "Interface language",
     "Корень съёмки (куда складывать)": "Shoot root (destination)",
+    "Корень съёмки": "Shoot root",
+    "Корень не выбран": "Root not chosen",
+    "Создать…": "Create…",
+    "Выбрать…": "Choose…",
+    "Корень сессии заблокирован до перезапуска": "Session root is locked until restart",
+    "Мастер «Копировать»": "Copy master switch",
+    "Мастер «Копировать» выключен: план работает, копирование нет": (
+        "Copy master is off: planning works, copying does not"
+    ),
+    "Мастер «Копировать» включён: кнопка «Копировать» активна": (
+        "Copy master is on: the Copy button is enabled"
+    ),
+    "Семейства детекта": "Detect families",
+    "Фильтр даты аудио (YYYY-MM-DD, пусто = без фильтра)": (
+        "Audio date filter (YYYY-MM-DD, empty = no filter)"
+    ),
     "Сканировать": "Scan",
     "Копировать": "Copy",
     "Отчёт": "Report",
-    "Папки по устройствам": "Folders by device",
+    "Отмена": "Cancel",
+    "Готово": "Done",
+    "Карта": "Card",
+    "Папка(и)": "folder(s)",
+    "Файлы не найдены": "No files found",
+    "Сканирование…": "Scanning…",
+    "Копирование…": "Copying…",
+    "Копирование остановлено между файлами": "Copy stopped between files",
+    "Корень не выбран — сначала выберите корень съёмки": ("Root not chosen — pick the shoot root first"),
+    "Мастер «Копировать» выключен — включите его в опциях": ("Copy master is off — enable it in the options"),
+    "Имя новой папки корня:": "New root folder name:",
+    "Создать корень съёмки": "Create shoot root",
+    "Не удалось создать корень": "Could not create the root",
+    "Отчёт не найден — сначала скопируйте файлы": ("Report not found — copy files first"),
+    "Выбор корня заблокирован до перезапуска приложения": (
+        "Root choice is locked until the app is restarted"
+    ),
+    "Ошибок копирования": "Copy failures",
+    "Отчёт: проверка размеров": "Report: size check",
+    # vendored registry family labels (canonical RU)
+    "Sony": "Sony",
+    "Blackmagic": "Blackmagic",
+    "DJI": "DJI",
+    "Panasonic": "Panasonic",
+    "Теги контейнера": "Container tags",
+    # table headers
+    "Файл": "File",
+    "Устройство": "Device",
+    "Папка": "Folder",
+    "Действие / причина": "Action / reason",
 }
 
 _mode = "system"

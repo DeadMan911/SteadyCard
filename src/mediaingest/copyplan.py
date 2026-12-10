@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Final
 
 from .headers import ProbeResult, probe_file
-from .naming import MediaKind, group_key, plan_folders
+from .naming import MediaKind, group_key, model_token, plan_folders
 
 __all__ = [
     "LEDGER_NAME",
@@ -58,6 +58,7 @@ class PlanEntry:
     size: int
     unknown_reasons: dict[str, str] = field(default_factory=dict)
     is_sidecar: bool = False  # service XML travelling with its video file
+    device_label: str = "unknown"  # short model token for the plan table
 
 
 @dataclass
@@ -138,6 +139,7 @@ def build_plan(
             reason=reason,
             size=size,
             unknown_reasons=result.unknown_reasons,
+            device_label=model_token(profile.device.model),
         )
         plan.entries.append(entry)
         if action == "copy":
@@ -145,7 +147,10 @@ def build_plan(
         if folder not in plan.folders:
             plan.folders.append(folder)
         if action == "copy":
-            plan.entries.extend(_sidecar_entries(card, root, profile.path, folder, ledger, existing_names))
+            device = model_token(profile.device.model)
+            plan.entries.extend(
+                _sidecar_entries(card, root, profile.path, folder, ledger, existing_names, device)
+            )
     return plan
 
 
@@ -169,6 +174,7 @@ def _sidecar_entries(
     folder: str,
     ledger: dict[str, dict[str, object]],
     existing_names: dict[Path, set[str]],
+    device_label: str,
 ) -> list[PlanEntry]:
     """Service XML files travelling with their video (same stem, same dir).
 
@@ -206,6 +212,7 @@ def _sidecar_entries(
                 reason=reason,
                 size=size,
                 is_sidecar=True,
+                device_label=device_label,
             )
         )
     return entries
@@ -240,6 +247,7 @@ class CopySummary:
 
     copied: list[PlanEntry] = field(default_factory=list)
     failed: list[tuple[PlanEntry, str]] = field(default_factory=list)
+    cancelled: bool = False  # stopped between files by the operator
 
     @property
     def ok(self) -> bool:
@@ -250,6 +258,7 @@ def execute_copy(
     plan: CopyPlan,
     *,
     progress: Callable[[PlanEntry], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> CopySummary:
     """Copy planned files into the plan root; update ledger and write report.
 
@@ -257,7 +266,9 @@ def execute_copy(
     compared against the source (fast, byte-exact content checks stay behind
     ``--verify``/sha256 in M4, see ARCHITECTURE §8 Q3).  A mismatched copy is
     deleted, kept out of the ledger and reported as failed — the next run
-    re-copies it, originals are never touched either way.
+    re-copies it, originals are never touched either way.  ``should_stop``
+    is polled between files (GUI cancel): already-copied work stays honest
+    in the ledger.
     """
     if plan.root is None:
         raise CopyError("корень не задан: копирование требует --root")
@@ -271,6 +282,9 @@ def execute_copy(
     ledger = _load_ledger(root)
     summary = CopySummary()
     for entry in todo:
+        if should_stop is not None and should_stop():
+            summary.cancelled = True
+            break
         dest_dir = entry.dest.parent
         dest_dir.mkdir(parents=True, exist_ok=True)
         tmp = entry.dest.with_name(entry.dest.name + ".part")

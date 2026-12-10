@@ -228,3 +228,21 @@ def test_verification_ok_goes_to_ledger(dji_card, tmp_path: Path) -> None:
     assert summary.ok
     ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
     assert all(rec.get("verified") == "size" for rec in ledger["entries"].values())
+
+
+def test_copy_cancel_between_files(dji_card, tmp_path: Path) -> None:
+    """GUI cancel: stop between files, ledger stays honest, nothing torn."""
+    card = dji_card()
+    root = tmp_path / "root"
+    plan = build_plan(card, root)
+    seen: list[str] = []
+
+    def stop_after_first() -> bool:
+        return len(seen) >= 1
+
+    summary = execute_copy(plan, progress=lambda e: seen.append(e.source.name), should_stop=stop_after_first)
+    assert summary.cancelled
+    assert 1 <= len(summary.copied) <= 2
+    ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
+    assert len(ledger["entries"]) == len(summary.copied)
+    assert not any(p.name.endswith(".part") for p in root.rglob("*"))

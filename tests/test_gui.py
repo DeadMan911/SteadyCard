@@ -1,0 +1,156 @@
+"""GUI tests (M2): i18n completeness, window behaviors, offscreen self-test.
+
+Runs fully offscreen (QT_QPA_PLATFORM=offscreen set in conftest).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QSettings
+
+from mediaingest.app import i18n
+from mediaingest.app.settings import GuiSettings
+from mediaingest.app.window import TABLE_HEADERS, UI_STRINGS, MainWindow, default_root_name
+
+from .conftest import make_dji_mp4_bytes, make_wav_bytes
+
+
+@pytest.fixture
+def store(tmp_path: Path):
+    return QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+
+
+@pytest.fixture
+def card(tmp_path: Path) -> Path:
+    root = tmp_path / "card"
+    root.mkdir()
+    (root / "DJI_0001.MP4").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9X2"))
+    (root / "DJI_0002.MP4").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9Y7"))
+    (root / "REC_0001.WAV").write_bytes(make_wav_bytes(channels=6, bits=32, bwf=True, orig_date="2026-12-01"))
+    return root
+
+
+def test_i18n_overlay_is_complete() -> None:
+    """Every canonical GUI string must have an EN translation (0.2.4 rule)."""
+    missing = [s for s in (*UI_STRINGS, *TABLE_HEADERS) if s not in i18n._en]
+    assert not missing, f"missing EN overlay entries: {missing}"
+
+
+def test_default_root_name_is_iso_date() -> None:
+    assert default_root_name() == "2026.12.10"
+
+
+def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # noqa: ANN001
+    window = MainWindow(GuiSettings(), store=store)
+    assert "MediaIngest" in window.windowTitle()
+    assert window._table.columnCount() == 4
+    assert not window._master_copy.isChecked()  # copy master off by default
+    # both READY families are offered as checkboxes
+    assert {"sony", "dji", "panasonic", "bmd", "colr"} <= set(window._family_checks)
+    window.close()
+
+
+def test_root_lock_after_choice(qapp, tmp_path: Path, store) -> None:  # noqa: ANN001
+    root = tmp_path / "shoot"
+    root.mkdir()
+    window = MainWindow(GuiSettings(), store=store, root_dir=str(root))
+    assert window._root == root
+    assert window._root_locked
+    assert not window._create_root_btn.isEnabled()
+    assert not window._choose_root_btn.isEnabled()
+    assert window._root_locked_label.isVisibleTo(window) or window._root_locked_label.text()
+    window.close()
+
+
+def test_scan_fills_plan_table(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    window = MainWindow(GuiSettings(), store=store)
+    window._card_edit.setText(str(card))
+    window._on_scan()
+    # wait for the worker thread to finish; deliver queued signals
+    worker = window._worker
+    assert worker is not None
+    worker.wait(10000)
+    qapp.processEvents()
+    rows = window._table.rowCount()
+    assert rows == 3
+    folders = {window._table.item(r, 2).text() for r in range(rows)}
+    assert folders == {"cam1 pocket4p dlog 4K", "cam2 pocket4p dlog 4K", "rec3 unknown 32bit"}
+    window.close()
+
+
+def test_copy_requires_master_switch(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    root = tmp_path / "shoot"
+    root.mkdir()
+    window = MainWindow(GuiSettings(language="ru"), store=store, root_dir=str(root))
+    window._card_edit.setText(str(card))
+    window._on_copy()
+    assert "Мастер" in window._status.text()
+    assert not (root / "cam1 pocket4p dlog 4K").exists()
+    window.close()
+
+
+def test_copy_flow_end_to_end(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    root = tmp_path / "shoot"
+    root.mkdir()
+    settings = GuiSettings(copy_enabled=True)
+    window = MainWindow(settings, store=store, root_dir=str(root))
+    window._card_edit.setText(str(card))
+    window._on_copy()
+    worker = window._worker
+    assert worker is not None
+    worker.wait(30000)
+    qapp.processEvents()
+    dest = root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4"
+    assert dest.is_file()
+    assert (root / "_mediaingest_ledger.json").is_file()
+    assert (root / "_mediaingest_report.txt").is_file()
+    # after copy the table shows the honest already-copied state
+    statuses = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
+    assert sum(1 for s in statuses if s.startswith("already-copied")) == 3
+    window.close()
+
+
+def test_audio_date_filter_via_ui(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    window = MainWindow(GuiSettings(), store=store)
+    window._card_edit.setText(str(card))
+    window._date_edit.setText("2026-12-10")
+    window._on_scan()
+    window._worker.wait(10000)
+    qapp.processEvents()
+    actions = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
+    assert any(a.startswith("skip (") for a in actions)
+    assert any(a == "copy" for a in actions)
+    window.close()
+
+
+@pytest.fixture(scope="module")
+def themed_app(qapp):  # noqa: ANN001
+    """Apply the Paseo theme once for realistic screenshots."""
+    from mediaingest.app.theme import apply_theme
+
+    apply_theme(qapp)
+    return qapp
+
+
+def test_screenshot(themed_app, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """Offscreen self-test render → reports/gui/m2_window.png (owner check)."""
+    qapp = themed_app
+    root = tmp_path / "shoot"
+    root.mkdir()
+    window = MainWindow(GuiSettings(), store=store, root_dir=str(root))
+    window._card_edit.setText(str(card))
+    window._on_scan()
+    window._worker.wait(10000)
+    qapp.processEvents()
+    window.resize(1100, 680)
+    window.show()
+    qapp.processEvents()
+    out_dir = Path(__file__).resolve().parents[1] / "reports" / "gui"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "m2_window.png"
+    assert window.grab().save(str(out))
+    assert out.is_file() and out.stat().st_size > 0
+    window.close()
+    i18n.set_language("system")

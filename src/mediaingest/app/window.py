@@ -1,28 +1,555 @@
-"""Main window skeleton (M2 grows the full one-page Paseo-style layout).
+"""MediaIngest main window (M2): one page in the Paseo visual language.
 
-M0 proves only that the themed window opens offscreen and follows the
-persisted language (``system`` by default).  The real layout — session
-root picker, plan table, copy controls, card-watch dialogs — lands in
-M2/M3 per ``docs/PLAN.md``.
+Layout per ``docs/ARCHITECTURE.md`` §7: left options card (session root with
+«Создать…»/«Выбрать…» and the locked state, copy master switch off by
+default, detect families, optional audio date filter, language), right plan
+table (файл · устройство · папка · действие/причина), bottom status bar and
+the «Сканировать» / «Копировать» / «Отчёт» buttons.  Probing and copying run
+in a background :class:`WorkerThread`; copying can be cancelled between
+files.  The session root locks after the first choice — a new choice needs
+an app restart (safety contract, ARCHITECTURE §1.4).
 """
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QMainWindow, QWidget
+from datetime import date
+from pathlib import Path
 
-from .i18n import set_language, t
-from .settings import GuiSettings
+from PySide6.QtCore import QThread, QUrl, Signal
+from PySide6.QtGui import QBrush, QCloseEvent, QColor, QDesktopServices
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
-__all__ = ["MainWindow"]
+from ..copyplan import CopyPlan, PlanEntry, build_plan, execute_copy
+from ..detect.registry import FAMILIES, FamilyStatus
+from ..headers import default_families
+from . import i18n
+from .settings import GuiSettings, make_settings
+from .theme import SUCCESS, TEXT_FAINT
+
+__all__ = ["MainWindow", "WorkerThread", "default_root_name"]
+
+TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Папка", "Действие / причина")
+
+# Canonical strings translated via i18n.t(); the completeness test (test_i18n)
+# checks every one of them has an EN overlay entry.
+UI_STRINGS: tuple[str, ...] = (
+    "MediaIngest — сортировка карт памяти",
+    "Корень съёмки",
+    "Корень не выбран",
+    "Создать…",
+    "Выбрать…",
+    "Корень сессии заблокирован до перезапуска",
+    "Мастер «Копировать»",
+    "Мастер «Копировать» выключен: план работает, копирование нет",
+    "Мастер «Копировать» включён: кнопка «Копировать» активна",
+    "Семейства детекта",
+    "Фильтр даты аудио (YYYY-MM-DD, пусто = без фильтра)",
+    "Язык интерфейса",
+    "Сканировать",
+    "Копировать",
+    "Отчёт",
+    "Отмена",
+    "Готово",
+    "Карта",
+    "Сканирование…",
+    "Копирование…",
+    "Копирование остановлено между файлами",
+    "Корень не выбран — сначала выберите корень съёмки",
+    "Мастер «Копировать» выключен — включите его в опциях",
+    "Имя новой папки корня:",
+    "Создать корень съёмки",
+    "Не удалось создать корень",
+    "Отчёт не найден — сначала скопируйте файлы",
+    "Выбор корня заблокирован до перезапуска приложения",
+    "Папка(и)",
+    "Файлы не найдены",
+    "Ошибок копирования",
+    "Отчёт: проверка размеров",
+    "Как в системе",
+)
+
+
+def default_root_name() -> str:
+    """Owner decision (2026-12-10): new shoot root defaults to ``YYYY.MM.DD``."""
+    return date.today().strftime("%Y.%m.%d")
+
+
+class WorkerThread(QThread):
+    """Background probe/copy; the GUI thread never blocks on disk work."""
+
+    progressed = Signal(int, int, str)  # done, total, current file name
+    stage = Signal(str)
+    done_ok = Signal(object)  # CopyPlan (scan) | CopySummary (copy)
+    done_fail = Signal(str)
+
+    def __init__(
+        self,
+        card: Path,
+        root: Path | None,
+        families: frozenset[str],
+        date_filter: str | None,
+    ) -> None:
+        super().__init__()
+        self._card = card
+        self._root = root
+        self._families = families
+        self._date_filter = date_filter
+        self._stop = False
+
+    def cancel(self) -> None:
+        self._stop = True
+
+    def run(self) -> None:
+        try:
+            self.stage.emit(i18n.t("Сканирование…"))
+            plan = build_plan(
+                self._card,
+                self._root,
+                enabled_families=self._families,
+                date_filter=self._date_filter,
+            )
+            if self._root is None:
+                self.done_ok.emit(plan)
+                return
+            self.stage.emit(i18n.t("Копирование…"))
+            todo = plan.copy_entries()
+            total = len(todo)
+
+            def progress(entry: PlanEntry) -> None:
+                self.progressed.emit(todo.index(entry) + 1, total, entry.source.name)
+
+            summary = execute_copy(
+                plan,
+                progress=progress,
+                should_stop=lambda: self._stop,
+            )
+            if summary.cancelled:
+                self.done_fail.emit(i18n.t("Копирование остановлено между файлами"))
+                return
+            self.done_ok.emit(summary)
+        except Exception as exc:  # surface any background failure in the UI
+            self.done_fail.emit(str(exc))
+
+
+class _Card(QFrame):
+    """Card frame that owns its vertical layout (typed access for callers)."""
+
+    def __init__(self, title: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("card")
+        self.body = QVBoxLayout(self)
+        self.body.setContentsMargins(16, 16, 16, 16)
+        self.body.setSpacing(8)
+        caption = QLabel(title, self)
+        caption.setObjectName("cardTitle")
+        self.body.addWidget(caption)
+
+
+def _row(*widgets: QWidget, stretch_last: bool = True) -> QHBoxLayout:
+    layout = QHBoxLayout()
+    layout.setSpacing(8)
+    for widget in widgets:
+        layout.addWidget(widget, 1 if stretch_last else 0)
+    return layout
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, settings: GuiSettings | None = None) -> None:
+    def __init__(
+        self,
+        settings: GuiSettings | None = None,
+        *,
+        store=None,  # noqa: ANN001 - QSettings store injected by tests
+        root_dir: str | None = None,  # test hook: preselected session root
+    ) -> None:
         super().__init__()
         self._settings = settings or GuiSettings()
-        set_language(self._settings.language)
+        self._store = store
+        self._root: Path | None = None
+        self._root_locked = False
+        self._plan: CopyPlan | None = None
+        self._worker: WorkerThread | None = None
+        i18n.set_language(self._settings.language)
         self.setObjectName("mainWindow")
-        self.setWindowTitle(t("MediaIngest — сортировка карт памяти"))
+        self._build_ui()
+        if root_dir:
+            self._choose_root(Path(root_dir), lock=True)
+        self._retranslate()
+
+    # ---- construction ------------------------------------------------------
+
+    def _build_ui(self) -> None:
         central = QWidget(self)
         central.setObjectName("centralWidget")
+        layout = QHBoxLayout(central)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(12)
         self.setCentralWidget(central)
+        layout.addWidget(self._build_options_card(), 0)
+        layout.addWidget(self._build_table(), 1)
+        layout.addWidget(self._build_actions_column(), 0)
+
+    def _build_options_card(self) -> QFrame:
+        card = _Card(i18n.t("Корень съёмки"))
+        body = card.body
+
+        self._root_label = QLabel(i18n.t("Корень не выбран"), card)
+        self._root_label.setObjectName("chip")
+        self._root_label.setWordWrap(True)
+        body.addWidget(self._root_label)
+        self._root_locked_label = QLabel(i18n.t("Корень сессии заблокирован до перезапуска"), card)
+        self._root_locked_label.setObjectName("meta")
+        self._root_locked_label.setVisible(False)
+        body.addWidget(self._root_locked_label)
+
+        self._create_root_btn = QPushButton(i18n.t("Создать…"), card)
+        self._choose_root_btn = QPushButton(i18n.t("Выбрать…"), card)
+        self._create_root_btn.clicked.connect(self._on_create_root)
+        self._choose_root_btn.clicked.connect(self._on_choose_root)
+        body.addLayout(_row(self._create_root_btn, self._choose_root_btn, stretch_last=False))
+
+        self._master_copy = QCheckBox(i18n.t("Мастер «Копировать»"), card)
+        self._master_copy.setChecked(self._settings.copy_enabled)
+        self._master_copy.toggled.connect(self._on_master_toggled)
+        body.addWidget(self._master_copy)
+        self._master_hint = QLabel("", card)
+        self._master_hint.setObjectName("meta")
+        self._master_hint.setWordWrap(True)
+        body.addWidget(self._master_hint)
+
+        families_caption = QLabel(i18n.t("Семейства детекта"), card)
+        families_caption.setObjectName("cardTitle")
+        body.addWidget(families_caption)
+        self._family_checks: dict[str, QCheckBox] = {}
+        for info in FAMILIES.values():
+            if info.status is not FamilyStatus.READY:
+                continue
+            check = QCheckBox(i18n.t(info.label), card)
+            check.setChecked(info.default_enabled)
+            self._family_checks[info.family_id] = check
+            body.addWidget(check)
+
+        date_caption = QLabel(i18n.t("Фильтр даты аудио (YYYY-MM-DD, пусто = без фильтра)"), card)
+        date_caption.setObjectName("meta")
+        date_caption.setWordWrap(True)
+        body.addWidget(date_caption)
+        self._date_edit = QLineEdit(card)
+        self._date_edit.setPlaceholderText("YYYY-MM-DD")
+        body.addWidget(self._date_edit)
+
+        language_caption = QLabel(i18n.t("Язык интерфейса"), card)
+        language_caption.setObjectName("cardTitle")
+        body.addWidget(language_caption)
+        self._language_combo = QComboBox(card)
+        for mode, label in i18n.LANGUAGES:
+            self._language_combo.addItem(i18n.t(label), mode)
+        self._language_combo.setCurrentIndex(max(self._language_combo.findData(self._settings.language), 0))
+        self._language_combo.currentIndexChanged.connect(self._on_language_changed)
+        body.addWidget(self._language_combo)
+
+        card_caption = QLabel(i18n.t("Карта"), card)
+        card_caption.setObjectName("cardTitle")
+        body.addWidget(card_caption)
+        self._card_edit = QLineEdit(card)
+        self._card_edit.setPlaceholderText("/Volumes/…")
+        self._card_pick = QPushButton(i18n.t("Выбрать…"), card)
+        self._card_pick.clicked.connect(self._on_pick_card)
+        body.addLayout(_row(self._card_edit, self._card_pick))
+        body.addStretch(1)
+        return card
+
+    def _build_table(self) -> QTableWidget:
+        self._table = QTableWidget(0, 4, self)
+        self._table.setObjectName("planTable")
+        self._table.verticalHeader().setVisible(False)
+        self._table.horizontalHeader().setStretchLastSection(True)
+        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._table.setAlternatingRowColors(True)
+        self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
+        return self._table
+
+    def _build_actions_column(self) -> QFrame:
+        column = QFrame(self)
+        column.setObjectName("card")
+        body = QVBoxLayout(column)
+        body.setContentsMargins(16, 16, 16, 16)
+        body.setSpacing(8)
+        self._scan_btn = QPushButton(i18n.t("Сканировать"), column)
+        self._scan_btn.clicked.connect(self._on_scan)
+        body.addWidget(self._scan_btn)
+        self._copy_btn = QPushButton(i18n.t("Копировать"), column)
+        self._copy_btn.setProperty("accent", True)
+        self._copy_btn.clicked.connect(self._on_copy)
+        body.addWidget(self._copy_btn)
+        self._cancel_btn = QPushButton(i18n.t("Отмена"), column)
+        self._cancel_btn.setVisible(False)
+        self._cancel_btn.clicked.connect(self._on_cancel)
+        body.addWidget(self._cancel_btn)
+        self._report_btn = QPushButton(i18n.t("Отчёт"), column)
+        self._report_btn.clicked.connect(self._on_report)
+        body.addWidget(self._report_btn)
+        self._status = QLabel(i18n.t("Готово"), column)
+        self._status.setObjectName("statusText")
+        self._status.setWordWrap(True)
+        body.addStretch(1)
+        body.addWidget(self._status)
+        return column
+
+    # ---- behaviors ---------------------------------------------------------
+
+    def _on_create_root(self) -> None:
+        if self._root_locked:
+            self._status.setText(i18n.t("Выбор корня заблокирован до перезапуска приложения"))
+            return
+        parent = QFileDialog.getExistingDirectory(self, i18n.t("Выбрать…"))
+        if not parent:
+            return
+        name, ok = QInputDialog.getText(
+            self,
+            i18n.t("Создать корень съёмки"),
+            i18n.t("Имя новой папки корня:"),
+            text=default_root_name(),
+        )
+        if not ok:
+            return
+        root = Path(parent) / (name.strip() or default_root_name())
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            QMessageBox.warning(self, i18n.t("Не удалось создать корень"), str(exc))
+            return
+        self._choose_root(root, lock=True)
+
+    def _on_choose_root(self) -> None:
+        if self._root_locked:
+            self._status.setText(i18n.t("Выбор корня заблокирован до перезапуска приложения"))
+            return
+        chosen = QFileDialog.getExistingDirectory(self, i18n.t("Выбрать…"))
+        if chosen:
+            self._choose_root(Path(chosen), lock=True)
+
+    def _choose_root(self, root: Path, *, lock: bool = True) -> None:
+        """Set the session root; ``lock=True`` fixes it until app restart."""
+        self._root = root
+        self._root_locked = lock
+        self._root_label.setText(str(root))
+        self._root_label.setStyleSheet(f"color: {SUCCESS};")
+        self._root_locked_label.setVisible(lock)
+        self._create_root_btn.setEnabled(not lock)
+        self._choose_root_btn.setEnabled(not lock)
+        self._settings.root_path = str(root)
+        self._save_settings()
+
+    def _on_pick_card(self) -> None:
+        chosen = QFileDialog.getExistingDirectory(self, i18n.t("Выбрать…"))
+        if chosen:
+            self._card_edit.setText(chosen)
+
+    def _on_master_toggled(self, checked: bool) -> None:
+        self._settings.copy_enabled = checked
+        self._save_settings()
+        self._master_hint.setText(
+            i18n.t("Мастер «Копировать» включён: кнопка «Копировать» активна")
+            if checked
+            else i18n.t("Мастер «Копировать» выключен: план работает, копирование нет")
+        )
+        self._copy_btn.setEnabled(self._settings.copy_enabled)
+
+    def _on_language_changed(self) -> None:
+        mode = self._language_combo.currentData() or "system"
+        self._settings.language = mode
+        self._save_settings()
+        i18n.set_language(mode)
+        self._retranslate()
+
+    def _save_settings(self) -> None:
+        self._settings.save(self._store or make_settings())
+
+    def _enabled_families(self) -> frozenset[str]:
+        enabled = {fid for fid, check in self._family_checks.items() if check.isChecked()}
+        return frozenset(enabled) if enabled else default_families()
+
+    def _date_filter(self) -> str | None:
+        text = self._date_edit.text().strip()
+        return text or None
+
+    def _current_card(self) -> Path | None:
+        text = self._card_edit.text().strip()
+        if not text:
+            return None
+        card = Path(text)
+        return card if card.is_dir() else None
+
+    def _on_scan(self) -> None:
+        card = self._current_card()
+        if card is None:
+            self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
+            return
+        self._start_worker(card, None)
+
+    def _on_copy(self) -> None:
+        if self._root is None:
+            self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
+            return
+        if not self._settings.copy_enabled:
+            self._status.setText(i18n.t("Мастер «Копировать» выключен — включите его в опциях"))
+            return
+        card = self._current_card()
+        if card is None:
+            self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
+            return
+        self._start_worker(card, self._root)
+
+    def _start_worker(self, card: Path, root: Path | None) -> None:
+        self._set_busy(True)
+        self._worker = WorkerThread(card, root, self._enabled_families(), self._date_filter())
+        self._worker.stage.connect(self._status.setText)
+        self._worker.progressed.connect(self._on_progress)
+        self._worker.done_ok.connect(self._on_worker_ok)
+        self._worker.done_fail.connect(self._on_worker_fail)
+        self._worker.finished.connect(lambda: self._set_busy(False))
+        self._worker.start()
+
+    def _on_progress(self, done: int, total: int, name: str) -> None:
+        self._status.setText(f"{done}/{total} {i18n.files_word(total)} · {name}")
+
+    def _on_worker_ok(self, result: object) -> None:
+        if isinstance(result, CopyPlan):
+            self._plan = result
+            self._fill_table(result)
+            if not result.entries:
+                self._status.setText(i18n.t("Файлы не найдены"))
+                return
+            total = sum(e.size for e in result.copy_entries())
+            skipped = sum(1 for e in result.entries if e.action == "skip-date")
+            before = sum(1 for e in result.entries if e.action == "already-copied")
+            self._status.setText(
+                f"{len(result.entries)} {i18n.files_word(len(result.entries))} · "
+                f"{len(self._deduped_folders(result))} {i18n.t('Папка(и)')} · "
+                f"{total} B · already-copied {before} · skip-date {skipped}"
+            )
+            return
+        summary = result
+        copied = len(summary.copied)  # type: ignore[attr-defined]
+        failed = len(summary.failed)  # type: ignore[attr-defined]
+        verified = "" if failed else f" · {i18n.t('Отчёт: проверка размеров')} OK"
+        if failed:
+            self._status.setText(
+                f"{i18n.t('Ошибок копирования')}: {failed}; "
+                f"{i18n.t('Готово')}: {copied} {i18n.files_word(copied)}"
+            )
+        else:
+            self._status.setText(f"{i18n.t('Готово')}: {copied} {i18n.files_word(copied)}{verified}")
+        self._refresh_plan_after_copy()
+
+    def _refresh_plan_after_copy(self) -> None:
+        """Re-scan so already-copied files show the honest ledger state."""
+        card = self._current_card()
+        if card is None:
+            return
+        plan = build_plan(
+            card,
+            self._root,
+            enabled_families=self._enabled_families(),
+            date_filter=self._date_filter(),
+        )
+        self._plan = plan
+        self._fill_table(plan)
+
+    def _on_worker_fail(self, message: str) -> None:
+        self._status.setText(message)
+
+    def _set_busy(self, busy: bool) -> None:
+        self._scan_btn.setEnabled(not busy)
+        self._copy_btn.setEnabled(not busy and self._settings.copy_enabled)
+        self._cancel_btn.setVisible(busy)
+        self._report_btn.setEnabled(not busy)
+
+    def _on_cancel(self) -> None:
+        if self._worker is not None:
+            self._worker.cancel()
+
+    def _on_report(self) -> None:
+        if self._root is None:
+            self._status.setText(i18n.t("Отчёт не найден — сначала скопируйте файлы"))
+            return
+        report = self._root / "_mediaingest_report.txt"
+        if not report.is_file():
+            self._status.setText(i18n.t("Отчёт не найден — сначала скопируйте файлы"))
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(report)))
+
+    # ---- table -------------------------------------------------------------
+
+    def _deduped_folders(self, plan: CopyPlan) -> list[str]:
+        out: list[str] = []
+        for folder in plan.folders:
+            if folder not in out:
+                out.append(folder)
+        return out
+
+    def _fill_table(self, plan: CopyPlan) -> None:
+        self._table.setRowCount(len(plan.entries))
+        self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
+        for row, entry in enumerate(plan.entries):
+            self._table.setItem(row, 0, QTableWidgetItem(entry.source.name))
+            self._table.setItem(row, 1, QTableWidgetItem(entry.device_label))
+            self._table.setItem(row, 2, QTableWidgetItem(entry.folder))
+            if entry.action == "copy":
+                action = "copy"
+            elif entry.action == "already-copied":
+                action = "already-copied"
+            else:
+                action = f"skip ({entry.reason})"
+            if entry.is_sidecar:
+                action += " · XML"
+            for facet, reason in sorted(entry.unknown_reasons.items()):
+                action += f" · {facet}: {reason}"
+            item = QTableWidgetItem(action)
+            item.setForeground(QBrush(QColor(TEXT_FAINT)))
+            self._table.setItem(row, 3, item)
+        self._table.resizeColumnsToContents()
+
+    # ---- retranslate -------------------------------------------------------
+
+    def _retranslate(self) -> None:
+        self.setWindowTitle(i18n.t("MediaIngest — сортировка карт памяти"))
+        self._scan_btn.setText(i18n.t("Сканировать"))
+        self._copy_btn.setText(i18n.t("Копировать"))
+        self._cancel_btn.setText(i18n.t("Отмена"))
+        self._report_btn.setText(i18n.t("Отчёт"))
+        self._create_root_btn.setText(i18n.t("Создать…"))
+        self._choose_root_btn.setText(i18n.t("Выбрать…"))
+        self._card_pick.setText(i18n.t("Выбрать…"))
+        self._master_copy.setText(i18n.t("Мастер «Копировать»"))
+        self._root_locked_label.setText(i18n.t("Корень сессии заблокирован до перезапуска"))
+        self._root_label.setText(str(self._root) if self._root else i18n.t("Корень не выбран"))
+        self._master_hint.setText(
+            i18n.t("Мастер «Копировать» включён: кнопка «Копировать» активна")
+            if self._master_copy.isChecked()
+            else i18n.t("Мастер «Копировать» выключен: план работает, копирование нет")
+        )
+        self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
+        self._status.setText(i18n.t("Готово"))
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt naming
+        if self._worker is not None and self._worker.isRunning():
+            self._worker.cancel()
+            self._worker.wait(2000)
+        super().closeEvent(event)
