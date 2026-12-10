@@ -153,7 +153,7 @@ class CardDialog(QDialog):
         self.setWindowTitle(t("SteadyCard — карта"))
         self._title.setText(f"{t('Карта')} «{Path(self._mount).name}»")
         self._why.setText(t_reason("; ".join(self._reasons)))
-        self._plan_btn.setText(t("План"))
+        self._plan_btn.setText(t("Распознать"))
         self._copy_btn.setText(t("Копировать"))
         self._skip_btn.setText(t("Пропустить"))
         self._never_btn.setText(t("Никогда не предлагать"))
