@@ -159,6 +159,7 @@ def test_watcher_thread_skips_empty_and_never(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setattr(thread, "_classify", fake_classify)
     thread._poll_once()  # one pass; run() loops _poll_once() every 1.5 s
 
+    # already-connected volumes are offered at startup too (owner request)
     assert any(mount.endswith("CARDFULL") for mount in offers)
     assert not any("CARDEMPTY" in m for m in offers)
     assert not any("NEVERED" in m for m in offers)

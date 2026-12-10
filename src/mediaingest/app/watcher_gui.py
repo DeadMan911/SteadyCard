@@ -52,7 +52,9 @@ class WatcherThread(QThread):
     def run(self) -> None:
         from time import sleep
 
-        self._seen = set(self._entries())
+        # No initial-seen trick: volumes already mounted at launch are
+        # offered too — the classifier filters out everything non-card
+        # (system volumes, SSDs), and the operator decides per card.
         while not self._stop:
             self._poll_once()
             for _ in range(15):  # 15 × 100 ms — responsive to stop()
