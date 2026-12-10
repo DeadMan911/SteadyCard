@@ -121,6 +121,54 @@ def make_braw_bytes(*, camera_type: str = "Blackmagic Pocket Cinema Camera 4K") 
     return _box(b"wide", b"") + _box(b"mdat", b"\x00" * 4096) + _box(b"moov", _box(b"udta", meta))
 
 
+def make_djmd_bytes(
+    *,
+    device_name: str = "DJI Osmo Nano",
+    serial: str = "A27ZN8M00CCCQP",
+    mode: int = 19,
+) -> bytes:
+    """djmd protobuf sample with identity fields (live-verified layout, 2026-12-10):
+    ProductMeta(1).device(1).{5=serial, 10=device name} + ProductMeta(2) stream
+    color_mode (canon gamma path)."""
+
+    def _tag(field: int, wire: int) -> bytes:
+        return bytes([(field << 3) | wire])
+
+    device = (
+        _tag(5, 2)
+        + bytes([len(serial)])
+        + serial.encode()
+        + _tag(10, 2)
+        + bytes([len(device_name)])
+        + device_name.encode()
+    )
+    inner = _tag(1, 2) + bytes([len(device)]) + device
+    color_mode = _tag(1, 0) + bytes([mode])
+    stream = _tag(4, 2) + bytes([len(color_mode)]) + color_mode
+    product = _tag(1, 2) + bytes([len(inner)]) + inner + _tag(2, 2) + bytes([len(stream)]) + stream
+    return product
+
+
+def make_djmd_mp4_bytes(sample: bytes) -> bytes:
+    """DJI MP4 with a ``djmd`` sample-description track (sibling live layout)."""
+    stsd_entry = _box(b"djmd", b"\x00" * 6 + b"\x00\x01" + b"\x00" * 70)
+    stsd = _box(b"stsd", b"\x00" * 4 + struct.pack(">I", 1) + stsd_entry)
+    stsz = _box(b"stsz", b"\x00" * 4 + struct.pack(">II", 0, 1) + struct.pack(">I", len(sample)))
+    sample_offset = 8 + 28 + 8  # ftyp + mdat header + video trak (patched below)
+    stco = _box(b"stco", b"\x00" * 4 + struct.pack(">II", 1, 0))
+    stbl = _box(b"stbl", stsd + stsz + stco)
+    djmd_trak = _box(b"trak", _box(b"mdia", _box(b"minf", stbl)))
+    body_head = _box(b"ftyp", b"isom") + _box(b"mdat", sample)
+    moov = _box(b"moov", djmd_trak)
+    # recompute stco: mdat payload starts after ftyp + mdat header
+    sample_offset = len(_box(b"ftyp", b"isom")) + 8
+    stco = _box(b"stco", b"\x00" * 4 + struct.pack(">II", 1, sample_offset))
+    stbl = _box(b"stbl", stsd + stsz + stco)
+    djmd_trak = _box(b"trak", _box(b"mdia", _box(b"minf", stbl)))
+    moov = _box(b"moov", djmd_trak)
+    return body_head + moov
+
+
 def make_wav_bytes(
     *,
     channels: int = 2,

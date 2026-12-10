@@ -230,7 +230,55 @@ def _probe_identity(p: Path) -> tuple[str | None, str | None, str | None, str | 
     sidecar = _read_sony_sidecar_identity(p)
     if sidecar is not None:
         return sidecar
+    djmd = _read_djmd_identity(p)
+    if djmd is not None:
+        name, serial = djmd
+        vendor = "DJI" if name or serial else None
+        return (
+            vendor,
+            name,
+            serial,
+            None if name else "djmd есть, имени устройства в нём нет",
+        )
     return None, None, None, "ключи модели/серийника в контейнере отсутствуют"
+
+
+def _read_djmd_identity(p: Path) -> tuple[str | None, str | None] | None:
+    """Device name + serial from the DJI ``djmd`` protobuf stream.
+
+    Live-verified (owner archive 2026-12-10, Osmo Nano / Osmo 360):
+    ``ProductMeta(1).device(1)`` carries field 10 = device name
+    («DJI Osmo Nano», «Osmo 360») and field 5 = serial.  Reading happens
+    here, not in the vendored canon (gamma logic stays untouched).
+    """
+    from .detect.dji import _djmd_sample, _fields
+
+    sample = _djmd_sample(p)
+    if not sample:
+        return None
+    for field, wire, value in _fields(sample):
+        if field != 1 or wire != 2 or not isinstance(value, bytes):
+            continue
+        for sub, sub_wire, sub_value in _fields(value):
+            if sub != 1 or sub_wire != 2 or not isinstance(sub_value, bytes):
+                continue
+            name: str | None = None
+            serial: str | None = None
+            for leaf, leaf_wire, leaf_value in _fields(sub_value):
+                if leaf_wire != 2 or not isinstance(leaf_value, bytes):
+                    continue
+                text = leaf_value.decode("ascii", "replace").strip()
+                text = "".join(ch for ch in text if ch.isprintable()).strip()
+                if leaf == 10 and text:
+                    name = text
+                elif leaf == 5 and text and _DJI_SN_RE.fullmatch(text):
+                    serial = text
+            if name or serial:
+                return name, serial
+    return None
+
+
+_DJI_SN_RE: Final = re.compile(r"[0-9A-Z]{13,20}")
 
 
 def _read_sony_sidecar_identity(p: Path) -> tuple[str, str, str | None, str | None] | None:

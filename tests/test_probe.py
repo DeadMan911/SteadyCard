@@ -7,7 +7,14 @@ from pathlib import Path
 from mediaingest.headers import probe_file
 from mediaingest.naming import MediaKind
 
-from .conftest import make_braw_bytes, make_dji_mp4_bytes, make_plain_mp4_bytes, make_wav_bytes
+from .conftest import (
+    make_braw_bytes,
+    make_dji_mp4_bytes,
+    make_djmd_bytes,
+    make_djmd_mp4_bytes,
+    make_plain_mp4_bytes,
+    make_wav_bytes,
+)
 
 
 def test_dji_full_profile(tmp_path: Path) -> None:
@@ -134,6 +141,23 @@ def test_dji_osv_lrf_suffixes_are_video(tmp_path: Path) -> None:
         result = probe_file(path)
         assert result.profile.kind is MediaKind.VIDEO, name
         assert (result.profile.width, result.profile.height) == (3840, 2160)
+
+
+def test_djmd_identity_osmo_nano_360(tmp_path: Path) -> None:
+    """Live-verified 2026-12-10: djmd carries device name + serial
+    (ProductMeta(1).device(1).{10=name, 5=serial}); aliases: osmonano."""
+    path = tmp_path / "DJI_20260207122638_0001_D.MP4"
+    path.write_bytes(make_djmd_mp4_bytes(make_djmd_bytes()))
+    result = probe_file(path)
+    assert result.profile.device.vendor == "DJI"
+    assert result.profile.device.model == "DJI Osmo Nano"
+    assert result.profile.device.serial == "A27ZN8M00CCCQP"
+    assert result.profile.gamma_label == "D-Log M"  # canon djmd color_mode path (mode 19)
+    from mediaingest.naming import folder_name
+
+    assert (
+        folder_name(result.profile, 1) == "cam1 osmonano dlogm unknown"
+    )  # djmd-only factory: no video track
 
 
 def test_braw_probe(tmp_path: Path) -> None:
