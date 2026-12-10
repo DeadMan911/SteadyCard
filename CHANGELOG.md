@@ -8,19 +8,72 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ### Планируется / Planned
 
-- **M1 (ядро):** header-проба файлов (модель/серийник, разрешение, аудиоканалы/битность, gamma через vendor-детект), план копирования, CLI `scan`/`copy`, ledger с resume.
 - **M2 (GUI v0.1):** окно в стилистике Paseo, выбор корня (новый или готовый, фиксация на сессию), превью плана, копирование с прогрессом, отчёт.
 - **M3 (вотчер карт):** обнаружение вставленных карт памяти (SD/CFexpress/…), исключение SSD, очередь диалогов по картам.
-- **M4 (упаковка):** hash-верификация копий, DMG `.app` с подписью, полный цикл релиза после приёмки.
+- **M4 (упаковка):** hash-верификация копий (`--verify`/sha256), DMG `.app` с подписью, полный цикл релиза после приёмки.
 
 ## [0.1.0-dev] — 2026-12-10
 
-### RU
+### M1 — ядро без вотчера карт
+
+#### RU
+
+- **Vendor-детект метаданных:** 11 модулей `detect/*` синхронизированы из
+  `resolve-color-setup` (provenance-заголовки, `tools/sync_core.py --check` чист).
+- **Проба файлов по-настоящему** (`headers.probe_file`): gamma/primaries —
+  через реестр детектора (гейтинг семейств); модель/серийник — proven-ключи
+  контейнера (DJI, BRAW slate, Panasonic P2 XML); разрешение — заголовки
+  видеотрека (`stsd`/`tkhd`); аудиоканалы/битность/sample rate — заголовок
+  аудиотрека; для WAV/BWF — `fmt `-chunk и `bext OriginationDate`.
+  Неизвестное — честный `unknown` с причиной в плане/отчёте.
+- **План и копирование** (`copyplan.py` + CLI): сухой план `scan`,
+  `copy --root` с явным подтверждением; ledger `_mediaingest_ledger.json`
+  с атомарной записью и идемпотентностью (повтор — `already-copied`);
+  коллизии `_dup<N>` без перезаписи; проверка свободного места; отчёт
+  `_mediaingest_report.txt`.
+- **Верификация копий:** сверка размера каждой копии с исходником;
+  несовпадение — копия удаляется и перескапируется при следующем запуске
+  (sha256 — в M4).
+- **Служебные XML** едут следом за своим видео (тот же стем; Sony `M01`
+  и DJI-нумерные хвосты — проверено на живом архиве).
+- **Фильтр даты аудио** (`--date YYYY-MM-DD`): видео копируется целиком,
+  аудио — только за указанную дату записи из BWF `bext` ( proven-источник,
+  без угадывания).
+- Тесты: 53 (синтетические контейнеры — DJI-клипы, WAV/BWF, видеотреки);
+  гейты `ruff`/`ruff format`/`mypy`/`pytest` зелёные.
+
+#### EN
+
+- **Vendored metadata detect:** 11 `detect/*` modules synced from
+  `resolve-color-setup` (provenance headers, `--check` clean).
+- **Real file probing** (`headers.probe_file`): gamma/primaries via the
+  detector registry with family gating; model/serial from proven container
+  keys (DJI, BRAW slate, Panasonic P2 XML); resolution from video-track
+  headers (`stsd`/`tkhd`); audio channels/depth/rate from the audio-track
+  header; WAV/BWF via the `fmt ` chunk and `bext OriginationDate`.
+  Unknown stays `unknown` with the reason in plan/report.
+- **Plan & copy** (`copyplan.py` + CLI): dry-run `scan`, `copy --root` with
+  explicit confirmation; atomic `_mediaingest_ledger.json` ledger with
+  idempotent reruns (`already-copied`); `_dup<N>` collisions never
+  overwrite; free-space check; `_mediaingest_report.txt` report.
+- **Copy verification:** every copied file is size-checked against its
+  source; a mismatch deletes the copy (recopied on the next run); sha256
+  stays in M4.
+- **Service XML** travels with its video (same stem; Sony `M01` and DJI
+  numeric tails verified against the owner's live archive).
+- **Audio date filter** (`--date YYYY-MM-DD`): video is copied in full,
+  audio only for the proven BWF record date.
+- Tests: 53 (synthetic containers — DJI clips, WAV/BWF, video tracks);
+  ruff/ruff-format/mypy/pytest gates green.
+
+### M0 — каркас проекта
+
+#### RU
 
 - **Каркас проекта:** структура по эталону `resolve-color-setup` (src-layout, `PROMPT.md`/`AGENTS.md`/`docs/`, гейты ruff/mypy/pytest), фирменная тёмная тема Paseo (vendor-копия), i18n-скелет с режимом «Как в системе» по умолчанию.
 - **Контракт имён папок** (`src/mediaingest/naming.py`): `cam_<N>_<модель> - <gamma> - <разрешение> - <каналы>` для видео, `rec_<N>_<модель> - <битность> - <каналы>` для аудиорекордеров; классы разрешения 8K/4K/FullHD/HD/SD по длинной стороне кадра; неизвестное — честный `unknown`.
 
-### EN
+#### EN
 
 - **Project scaffold:** layout mirrors `resolve-color-setup` (src-layout, `PROMPT.md`/`AGENTS.md`/`docs/`, ruff/mypy/pytest gates), vendored Paseo dark theme, i18n skeleton with "System default" language by default.
 - **Folder naming contract** (`src/mediaingest/naming.py`): `cam_<N>_<model> - <gamma> - <resolution> - <channels>` for video, `rec_<N>_<model> - <bit depth> - <channels>` for audio recorders; resolution classes 8K/4K/FullHD/HD/SD by the long edge; unknown values stay honestly `unknown`.
