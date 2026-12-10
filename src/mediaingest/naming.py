@@ -52,9 +52,13 @@ def is_proxy_file(path: Path) -> bool:
 
     Live-verified (owner's Sony XAVC-S card, 2026-12-10): proxies live in a
     ``SUB`` directory and carry an ``S<NN>`` name tail
-    (``Air9471S03.MP4`` ↔ original ``Air9471.MP4``).  The rule applies to any
-    video container; other vendors' proxy markers stay NEEDS_SAMPLE.
+    (``Air9471S03.MP4`` ↔ original ``Air9471.MP4``).  Osmo 360 ``.LRF`` is
+    DJI's low-res preview file of the same-stem master (owner decision D19:
+    skipped unless proxy transfer is enabled).  Other vendors' proxy markers
+    stay NEEDS_SAMPLE.
     """
+    if path.suffix.lower() == ".lrf":
+        return True
     if path.parent.name.upper() == "SUB":
         return True
     return bool(_PROXY_TAIL_RE.search(path.stem))

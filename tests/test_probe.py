@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from mediaingest.copyplan import build_plan, execute_copy
 from mediaingest.headers import probe_file
 from mediaingest.naming import MediaKind
 
@@ -141,6 +142,45 @@ def test_dji_osv_lrf_suffixes_are_video(tmp_path: Path) -> None:
         result = probe_file(path)
         assert result.profile.kind is MediaKind.VIDEO, name
         assert (result.profile.width, result.profile.height) == (3840, 2160)
+
+
+def test_dji_osv_stitched_resolution_is_8k(tmp_path: Path) -> None:
+    """D19 (owner): .OSV square container = two lens halves → stitched 2:1,
+    3840×3840 → 7680×3840 → class 8K. .lrf/.mp4 are not doubled."""
+    path = tmp_path / "CAM_20260906123039_0001_D_O001.OSV"
+    path.write_bytes(make_dji_mp4_bytes(serial=None, width=3840, height=3840))
+    result = probe_file(path)
+    assert (result.profile.width, result.profile.height) == (7680, 3840)
+    assert result.profile.resolution == "8K"
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 pocket4p dlog 8K"  # factory default model
+
+
+def test_dji_lrf_is_proxy_d19(tmp_path: Path) -> None:
+    """D19: .LRF is DJI's low-res preview of the same-stem master — skipped
+    by default, rides the proxy system when enabled."""
+    from mediaingest.naming import is_proxy_file
+
+    card = tmp_path / "card"
+    card.mkdir()
+    stem = "CAM_20260906123039_0001_D_O001"
+    (card / f"{stem}.OSV").write_bytes(make_dji_mp4_bytes(serial=None))
+    (card / f"{stem}.LRF").write_bytes(make_dji_mp4_bytes(serial=None))
+    assert is_proxy_file(card / f"{stem}.LRF")
+
+    off = build_plan(card)
+    lrf_off = next(e for e in off.entries if e.source.name.endswith(".LRF"))
+    assert lrf_off.action == "skip-proxy"
+
+    root = tmp_path / "root"
+    resolve = build_plan(card, root, proxy_mode="resolve")
+    lrf = next(e for e in resolve.entries if e.source.name.endswith(".LRF"))
+    assert lrf.action == "copy"
+    assert lrf.dest == root / "cam1 pocket4p dlog 4K" / "Proxy" / f"{stem}.LRF"
+    summary = execute_copy(resolve)
+    assert summary.ok
+    assert (root / "cam1 pocket4p dlog 4K" / "Proxy" / f"{stem}.LRF").is_file()
 
 
 def test_djmd_identity_osmo_nano_360(tmp_path: Path) -> None:

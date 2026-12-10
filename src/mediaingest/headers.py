@@ -159,6 +159,12 @@ def probe_file(
     else:
         width, height, resolution_reason = _probe_iso_video(p)
         channels, bit_depth, sample_rate, audio_reason = _probe_iso_audio(p)
+        if suffix == ".osv" and width and height and width == height:
+            # Osmo Sphere Video: two square per-lens halves side by side;
+            # the stitched equirectangular is 2:1 (live-verified 2026-12-10:
+            # 3840×3840 container → 7680×3840 stitched, owner decision D19
+            # class 8K).  .lrf/.mp4 are not doubled.
+            width *= 2
         if kind is MediaKind.AUDIO:
             resolution_reason = "у звука нет разрешения"
             width = height = None
