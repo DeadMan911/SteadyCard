@@ -49,6 +49,13 @@ TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Папк�
 # Canonical strings translated via i18n.t(); the completeness test (test_i18n)
 # checks every one of them has an EN overlay entry.
 UI_STRINGS: tuple[str, ...] = (
+    "Опции",
+    "Корень съёмки — куда копировать",
+    "Карта памяти — откуда копировать",
+    "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown",
+    "Фильтр даты аудио",
+    "Оставить в плане только аудио за эту дату записи (из BWF); "
+    "видео копируется целиком; пусто = без фильтра",
     "MediaIngest — сортировка карт памяти",
     "Корень съёмки",
     "Корень не выбран",
@@ -59,14 +66,12 @@ UI_STRINGS: tuple[str, ...] = (
     "Мастер «Копировать» выключен: план работает, копирование нет",
     "Мастер «Копировать» включён: кнопка «Копировать» активна",
     "Семейства детекта",
-    "Фильтр даты аудио (YYYY-MM-DD, пусто = без фильтра)",
     "Язык интерфейса",
     "Сканировать",
     "Копировать",
     "Отчёт",
     "Отмена",
     "Готово",
-    "Карта",
     "Сканирование…",
     "Копирование…",
     "Копирование остановлено между файлами",
@@ -205,9 +210,12 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._build_actions_column(), 0)
 
     def _build_options_card(self) -> QFrame:
-        card = _Card(i18n.t("Корень съёмки"))
+        card = _Card(i18n.t("Опции"))
         body = card.body
 
+        root_caption = QLabel(i18n.t("Корень съёмки — куда копировать"), card)
+        root_caption.setObjectName("cardTitle")
+        body.addWidget(root_caption)
         self._root_label = QLabel(i18n.t("Корень не выбран"), card)
         self._root_label.setObjectName("chip")
         self._root_label.setWordWrap(True)
@@ -235,6 +243,13 @@ class MainWindow(QMainWindow):
         families_caption = QLabel(i18n.t("Семейства детекта"), card)
         families_caption.setObjectName("cardTitle")
         body.addWidget(families_caption)
+        families_hint = QLabel(
+            i18n.t("Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown"),
+            card,
+        )
+        families_hint.setObjectName("meta")
+        families_hint.setWordWrap(True)
+        body.addWidget(families_hint)
         self._family_checks: dict[str, QCheckBox] = {}
         for info in FAMILIES.values():
             if info.status is not FamilyStatus.READY:
@@ -244,10 +259,19 @@ class MainWindow(QMainWindow):
             self._family_checks[info.family_id] = check
             body.addWidget(check)
 
-        date_caption = QLabel(i18n.t("Фильтр даты аудио (YYYY-MM-DD, пусто = без фильтра)"), card)
-        date_caption.setObjectName("meta")
-        date_caption.setWordWrap(True)
+        date_caption = QLabel(i18n.t("Фильтр даты аудио"), card)
+        date_caption.setObjectName("cardTitle")
         body.addWidget(date_caption)
+        date_hint = QLabel(
+            i18n.t(
+                "Оставить в плане только аудио за эту дату записи (из BWF); "
+                "видео копируется целиком; пусто = без фильтра"
+            ),
+            card,
+        )
+        date_hint.setObjectName("meta")
+        date_hint.setWordWrap(True)
+        body.addWidget(date_hint)
         self._date_edit = QLineEdit(card)
         self._date_edit.setPlaceholderText("YYYY-MM-DD")
         body.addWidget(self._date_edit)
@@ -262,7 +286,7 @@ class MainWindow(QMainWindow):
         self._language_combo.currentIndexChanged.connect(self._on_language_changed)
         body.addWidget(self._language_combo)
 
-        card_caption = QLabel(i18n.t("Карта"), card)
+        card_caption = QLabel(i18n.t("Карта памяти — откуда копировать"), card)
         card_caption.setObjectName("cardTitle")
         body.addWidget(card_caption)
         self._card_edit = QLineEdit(card)

@@ -19,6 +19,16 @@ LANGUAGES: tuple[tuple[str, str], ...] = (
 )
 
 _en: dict[str, str] = {
+    "Опции": "Options",
+    "Корень съёмки — куда копировать": "Shoot root — where to copy",
+    "Карта памяти — откуда копировать": "Memory card — what to copy",
+    "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown": (
+        "Which vendors to look for in file metadata; a disabled family yields an honest unknown"
+    ),
+    "Фильтр даты аудио": "Audio date filter",
+    "Оставить в плане только аудио за эту дату записи (из BWF); видео копируется целиком; пусто = без фильтра": (
+        "Keep only audio recorded on this date (from BWF) in the plan; video is copied in full; empty = no filter"
+    ),
     "MediaIngest — сортировка карт памяти": "MediaIngest — card sorting",
     "Как в системе": "System default",
     "Язык интерфейса": "Interface language",
@@ -36,9 +46,6 @@ _en: dict[str, str] = {
         "Copy master is on: the Copy button is enabled"
     ),
     "Семейства детекта": "Detect families",
-    "Фильтр даты аудио (YYYY-MM-DD, пусто = без фильтра)": (
-        "Audio date filter (YYYY-MM-DD, empty = no filter)"
-    ),
     "Сканировать": "Scan",
     "Копировать": "Copy",
     "Отчёт": "Report",
