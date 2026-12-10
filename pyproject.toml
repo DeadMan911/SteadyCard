@@ -1,6 +1,6 @@
 [project]
 name = "mediaingest"
-version = "0.1.0-dev"
+version = "0.1.0"
 description = "Card ingest for macOS: sorts media-card files into device folders by proven container metadata"
 readme = "README.md"
 requires-python = ">=3.12"

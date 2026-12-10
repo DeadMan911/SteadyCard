@@ -13,12 +13,12 @@ from __future__ import annotations
 
 import os
 
-__version__ = "0.1.0-dev"
+__version__ = "0.1.0"
 __build__ = os.environ.get("STEADYCARD_BUILD_NUMBER", "").strip()
 
 
 def display_version() -> str:
-    """``0.1.0-dev+b59`` when a build number is stamped, else ``0.1.0-dev``."""
+    """``0.1.0+b59`` when a build number is stamped, else ``0.1.0``."""
     return f"{__version__}+b{__build__}" if __build__ else __version__
 
 
