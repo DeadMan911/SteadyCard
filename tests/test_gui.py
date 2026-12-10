@@ -124,8 +124,9 @@ def test_progress_bytes_updates_bar(qapp, store) -> None:  # noqa: ANN001
     disabled (inactive) while idle, enabled while running."""
     window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
     # D27 (owner): left panel is headed «Источник» (card), right «Назначение» (root)
-    assert window._card_caption.text().startswith("Источник")
-    assert window._root_caption.text().startswith("Назначение")
+    assert window._card_caption.text() == "ИСТОЧНИК"  # SteadyTakes block header (D30)
+    assert window._root_caption.text() == "НАЗНАЧЕНИЕ"
+    assert not hasattr(window, "_options_card")  # no «Опции» card in SteadyTakes (D30)
     assert not window._progress.isHidden()  # D25: visible even when idle
     assert not window._progress.isEnabled()  # ...but inactive
     window._on_progress_bytes(50, 100, "DJI_0001.MP4")

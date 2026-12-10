@@ -23,8 +23,9 @@ from PySide6.QtWidgets import QApplication
 __all__ = ["apply_theme"]
 
 # ---- Paseo palette --------------------------------------------------------
-# Surface layers, from the lowest to the highest: window -> card -> hover ->
-# selection -> strong border.
+# Surface layers, from the lowest to the highest: sidebar -> window -> card ->
+# hover -> selection -> strong border.
+SIDEBAR = "#21252d"  # surfaceSidebar (side panels, SteadyTakes)
 BG = "#282c34"  # surface0 (window / content)
 SURFACE = "#2f333d"  # surface1 (cards, inputs, chips)
 SURFACE_2 = "#383c48"  # surface2 (active tab, borders, hover)
@@ -65,6 +66,10 @@ STYLESHEET = f"""
     outline: none;
 }}
 QWidget, QMainWindow, QDialog {{ background: {BG}; }}
+/* the sidebars keep their own, darker surface (Paseo layer rule) */
+QWidget#sidebarBody, QWidget#sidebarFooter, QWidget#sidebarViewport {{
+    background: transparent;
+}}
 
 /* ---------- text ---------- */
 QLabel {{ background: transparent; color: {TEXT_MUTED}; }}
@@ -84,6 +89,9 @@ QLabel#badge, QLabel#chip {{
 }}
 
 /* ---------- surfaces ---------- */
+QFrame#sidebar {{ background: {SIDEBAR}; border: none; border-right: 1px solid {BORDER}; }}
+QFrame#sidebarRight {{ background: {SIDEBAR}; border: none; border-left: 1px solid {BORDER}; }}
+QLabel#navValue {{ color: {TEXT_FAINT}; font-size: 12px; }}
 QFrame#topbar {{ background: {BG}; border: none; border-bottom: 1px solid {BORDER}; }}
 QFrame#statusBar {{ background: {BG}; border: none; border-top: 1px solid {BORDER}; }}
 QFrame#card {{

@@ -19,9 +19,8 @@ LANGUAGES: tuple[tuple[str, str], ...] = (
 )
 
 _en: dict[str, str] = {
-    "Опции": "Options",
-    "Назначение": "Destination",
-    "Источник": "Source",
+    "НАЗНАЧЕНИЕ": "DESTINATION",
+    "ИСТОЧНИК": "SOURCE",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown": (
         "Which vendors to look for in file metadata; a disabled family yields an honest unknown"
     ),

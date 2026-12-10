@@ -65,6 +65,12 @@ versions match GitHub releases (tags). Every release updates this file.
 - **EN:** GUI elements restyled after SteadyTakes (D29): heading typography
   sizes, pill inputs and combo box, progress bar, taller checkbox rows,
   38px action buttons, flat “About” nav button.
+- **RU:** боковые панели как сайдбары SteadyTakes (D30): плоские тёмные
+  246px впритык к краям, заголовки «ИСТОЧНИК»/«НАЗНАЧЕНИЕ» капсом, подвал
+  слева с брендом и «О приложении» с версией; карточки «Опции» больше нет.
+- **EN:** side panels as SteadyTakes sidebars (D30): flat dark 246px panels
+  flush to the window edges, “SOURCE”/“DESTINATION” caps block headers,
+  left footer with brand and About + version; no more “Options” card.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

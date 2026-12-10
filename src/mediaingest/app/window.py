@@ -1,12 +1,12 @@
 """SteadyCard main window (M2): one page in the Paseo visual language.
 
-Layout (D25/D26 owner revision, three panels): left options card (card
-selection on top, detect families, optional audio date filter, language,
-«О приложении» in the footer); middle window — «Сканировать»/«Копировать»
-with the always-visible progress bar on top, then the plan table
-(файл · устройство · папка · действие/причина); right panel — session
-root («Создать…»/«Выбрать…», locked state) on top, then «Отчёт», status
-at the bottom.  Probing and copying run
+Layout (D25/D26/D30, three panels like SteadyTakes): left flat sidebar
+(«ИСТОЧНИК» block on top, detect families, audio date filter, language;
+pinned footer with brand + «О приложении» + version); middle window —
+«Сканировать»/«Копировать» with the always-visible progress bar on top,
+then the plan table (файл · устройство · папка · действие/причина); right
+flat sidebar («НАЗНАЧЕНИЕ» block on top, then «Отчёт», status at the
+bottom).  Probing and copying run
 in a background :class:`WorkerThread`; copying can be cancelled between
 files.  The session root locks after the first choice — a new choice needs
 an app restart (safety contract, ARCHITECTURE §1.4).
@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -43,6 +44,7 @@ from ..copyplan import MEDIA_SUFFIXES, CopyPlan, PlanEntry, build_plan, execute_
 from ..families import FAMILIES, FamilyStatus
 from ..headers import default_families
 from . import i18n
+from .about_dialog import app_display_name, app_version
 from .donate import DonateDialog
 from .settings import GuiSettings, make_settings
 from .theme import SUCCESS, TEXT_FAINT
@@ -59,9 +61,8 @@ TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Папк�
 # Canonical strings translated via i18n.t(); the completeness test (test_i18n)
 # checks every one of them has an EN overlay entry.
 UI_STRINGS: tuple[str, ...] = (
-    "Опции",
-    "Назначение",
-    "Источник",
+    "НАЗНАЧЕНИЕ",
+    "ИСТОЧНИК",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown",
     "Производители камер",
     "Никогда не предлагать",
@@ -220,19 +221,12 @@ class WorkerThread(QThread):
             self.done_fail.emit(str(exc))
 
 
-class _Card(QFrame):
-    """Card frame that owns its vertical layout (typed access for callers)."""
-
-    def __init__(self, title: str, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setObjectName("card")
-        self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(16, 16, 16, 16)
-        self.body.setSpacing(8)
-        caption = QLabel(title, self)
-        caption.setObjectName("sectionHeader")  # SteadyTakes section style (D29)
-        caption.setObjectName("cardTitle")
-        self.body.addWidget(caption)
+def _block_header(text: str, parent: QWidget) -> QLabel:
+    """Sidebar block title (SteadyTakes: «ИСТОЧНИК» / «НАЗНАЧЕНИЕ», D30)."""
+    label = QLabel(text, parent)
+    label.setObjectName("cardTitle")
+    label.setContentsMargins(0, 0, 0, 0)
+    return label
 
 
 def _row(*widgets: QWidget, stretch_last: bool = True) -> QHBoxLayout:
@@ -277,7 +271,7 @@ class MainWindow(QMainWindow):
 
     def _fit_height(self) -> int:
         """Startup height fits the whole options card (owner request 2026-12-10)."""
-        hint = self._options_card.sizeHint().height()
+        hint = self._sidebar_body.sizeHint().height()
         return max(680, min(hint + 60, 1100))
 
     # ---- construction ------------------------------------------------------
@@ -285,26 +279,21 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         central = QWidget(self)
         central.setObjectName("centralWidget")
+        # D30: flush SteadyTakes sidebars (no window margins around them).
         layout = QHBoxLayout(central)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         self.setCentralWidget(central)
-        from PySide6.QtWidgets import QScrollArea
-
-        scroll = QScrollArea(central)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidget(self._build_options_card())
-        layout.addWidget(scroll, 0)
+        layout.addWidget(self._build_sidebar(central), 0)
         # D25/D26 (owner layout, three panels):
-        #   left   — options card, card selection on top;
+        #   left   — SteadyTakes-style sidebar, «ИСТОЧНИК» block on top;
         #   middle — Scan/Copy + always-visible progress bar on top, then
         #            the plan caption and the plan table;
-        #   right  — destination (session root) on top, then «Отчёт»,
+        #   right  — «НАЗНАЧЕНИЕ» block on top, then «Отчёт»,
         #            status at the bottom.
         middle = QWidget(central)
         middle_layout = QVBoxLayout(middle)
-        middle_layout.setContentsMargins(0, 0, 0, 0)
+        middle_layout.setContentsMargins(12, 12, 12, 12)
         middle_layout.setSpacing(6)
         middle_layout.addWidget(self._build_actions_block(middle))
         self._plan_caption = QLabel(i18n.t("План не построен"), middle)
@@ -321,8 +310,7 @@ class MainWindow(QMainWindow):
         body = QVBoxLayout(block)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(6)
-        self._root_caption = QLabel(i18n.t("Назначение"), block)
-        self._root_caption.setObjectName("cardTitle")
+        self._root_caption = _block_header(i18n.t("НАЗНАЧЕНИЕ"), block)
         body.addWidget(self._root_caption)
         self._root_label = QLabel(i18n.t("Назначение не выбрано"), block)
         self._root_label.setObjectName("chip")
@@ -340,15 +328,35 @@ class MainWindow(QMainWindow):
         body.addLayout(_row(self._create_root_btn, self._choose_root_btn, stretch_last=False))
         return block
 
-    def _build_options_card(self) -> QFrame:
-        card = _Card(i18n.t("Опции"))
-        self._options_card = card
-        body = card.body
+    def _build_sidebar(self, parent: QWidget) -> QFrame:
+        """Left sidebar exactly as in SteadyTakes (D30): a flat dark panel
+        (``#sidebar``, fixed 246 px) — scrollable body on top and a pinned
+        footer below (brand, divider, «О приложении» + version).  There is
+        no options card and no «Опции» heading in SteadyTakes."""
+        sidebar = QFrame(parent)
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(246)
+        root = QVBoxLayout(sidebar)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # D25/D27 (owner layout): «Источник» first, at the top of the left
+        scroll = QScrollArea(sidebar)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        scroll.viewport().setObjectName("sidebarViewport")
+        scroll.viewport().setAutoFillBackground(False)
+        card = QWidget()
+        card.setObjectName("sidebarBody")
+        self._sidebar_body = card
+        body = QVBoxLayout(card)
+        body.setContentsMargins(12, 12, 12, 8)
+        body.setSpacing(6)
+
+        # D25/D27 (owner layout): «ИСТОЧНИК» first, at the top of the left
         # panel — the card path gets the full panel width (D27).
-        self._card_caption = QLabel(i18n.t("Источник"), card)
-        self._card_caption.setObjectName("cardTitle")
+        self._card_caption = _block_header(i18n.t("ИСТОЧНИК"), card)
         body.addWidget(self._card_caption)
         self._card_edit = QLineEdit(card)
         self._card_edit.setPlaceholderText("/Volumes/…")
@@ -420,14 +428,38 @@ class MainWindow(QMainWindow):
         body.addWidget(self._language_combo)
 
         body.addStretch(1)
-        # D25: «О приложении» — sidebar footer button, as in SteadyTakes.
-        self._about_btn = QPushButton(i18n.t("О приложении"), card)
-        self._about_btn.setProperty("nav", True)  # SteadyTakes sidebar footer button (D29)
+        scroll.setWidget(card)
+        root.addWidget(scroll, 1)
+
+        # Pinned sidebar footer (SteadyTakes): brand, divider, then the
+        # «О приложении» nav row with the version on the right (D30).
+        footer = QWidget(sidebar)
+        footer.setObjectName("sidebarFooter")
+        footer_layout = QVBoxLayout(footer)
+        footer_layout.setContentsMargins(12, 6, 12, 8)
+        footer_layout.setSpacing(4)
+        brand = QLabel(app_display_name(), footer)
+        brand.setObjectName("title")
+        footer_layout.addWidget(brand)
+        divider = QFrame(footer)
+        divider.setObjectName("divider")
+        divider.setFixedHeight(1)
+        footer_layout.addWidget(divider)
+        self._about_btn = QPushButton(i18n.t("О приложении"), footer)
+        self._about_btn.setProperty("nav", True)
         self._about_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._about_btn.setToolTip(i18n.t("О приложении: версия и ссылки"))
         self._about_btn.clicked.connect(self._open_about_dialog)
-        body.addWidget(self._about_btn)
-        return card
+        version_label = QLabel(app_version(), footer)
+        version_label.setObjectName("navValue")
+        about_row = QHBoxLayout()
+        about_row.setContentsMargins(0, 0, 0, 0)
+        about_row.setSpacing(6)
+        about_row.addWidget(self._about_btn, 1)
+        about_row.addWidget(version_label)
+        footer_layout.addLayout(about_row)
+        root.addWidget(footer)
+        return sidebar
 
     def _build_table(self) -> QTableWidget:
         self._table = QTableWidget(0, 4, self)
@@ -467,15 +499,19 @@ class MainWindow(QMainWindow):
         return block
 
     def _build_right_panel(self, parent: QWidget) -> QFrame:
-        """Right panel (restored, D26): destination on top, then «Отчёт»;
-        status text pinned to the bottom as before."""
+        """Right panel (D26 restored, D30 restyled as SteadyTakes
+        ``#sidebarRight``): «НАЗНАЧЕНИЕ» block on top, then «Отчёт» as a
+        flat nav row (like SteadyTakes export rows); status at the bottom."""
         column = QFrame(parent)
-        column.setObjectName("card")
+        column.setObjectName("sidebarRight")
+        column.setFixedWidth(246)
         body = QVBoxLayout(column)
-        body.setContentsMargins(16, 16, 16, 16)
-        body.setSpacing(8)
+        body.setContentsMargins(12, 12, 12, 8)
+        body.setSpacing(6)
         body.addWidget(self._build_root_block(column))
         self._report_btn = QPushButton(i18n.t("Отчёт"), column)
+        self._report_btn.setProperty("nav", True)
+        self._report_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._report_btn.clicked.connect(self._on_report)
         body.addWidget(self._report_btn)
         body.addStretch(1)
@@ -901,8 +937,8 @@ class MainWindow(QMainWindow):
         self._copy_proxy.setText(i18n.t("Переносить Proxy"))
         self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve Studio"))
         self._verify_hashes.setText(i18n.t("Проверять sha256 копий"))
-        self._card_caption.setText(i18n.t("Источник"))
-        self._root_caption.setText(i18n.t("Назначение"))
+        self._card_caption.setText(i18n.t("ИСТОЧНИК"))
+        self._root_caption.setText(i18n.t("НАЗНАЧЕНИЕ"))
         self._about_btn.setText(i18n.t("О приложении"))
         self._update_proxy_hint()
         self._root_locked_label.setText(i18n.t("Назначение заблокировано до перезапуска"))
