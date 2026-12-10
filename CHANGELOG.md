@@ -59,6 +59,12 @@ versions match GitHub releases (tags). Every release updates this file.
   (GUI и CLI) — везде только «Источник»/«Назначение» (D28).
 - **EN:** the old destination-folder term is excluded from the app entirely
   (GUI and CLI) — only “Source”/“Destination” remain (D28).
+- **RU:** элементы GUI в стилистике SteadyTakes (D29): шрифты/размеры
+  заголовков, круглые поля ввода и комбобокс, планка прогресса, крупные
+  строки чекбоксов, кнопки действий 38px, плоская кнопка «О приложении».
+- **EN:** GUI elements restyled after SteadyTakes (D29): heading typography
+  sizes, pill inputs and combo box, progress bar, taller checkbox rows,
+  38px action buttons, flat “About” nav button.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

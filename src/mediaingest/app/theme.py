@@ -1,12 +1,17 @@
 """SteadyCard — dark theme in the Paseo visual language.
 
 Vendored (adapted) from resolve-color-setup (``src/colorsetup/app/theme.py``),
-itself vendored from gimbal-stability commit b32da93
-(``src/gimbal_stability/app/theme.py``, 2026-12-08).  Kept: the Paseo palette,
-geometry tokens and the QSS sections a one-page colour tool needs (labels,
-cards, buttons, checkbox, table, status bar, tooltips).  Dropped as
-gyro-domain: the timeline/plot constants and their QSS, sidebar/nav/pill/
-dock/slider sections.  Added: ``QCheckBox`` styling for the options card.
+itself vendored from gimbal-stability (``src/gimbal_stability/app/theme.py``).
+Kept: the Paseo palette, geometry tokens and the QSS sections a one-page
+utility needs (labels, cards, buttons, inputs, checkbox, progress, table,
+tooltips).  Dropped as gyro-domain: the timeline/plot constants and their
+QSS, sidebar/dock/slider sections.
+
+D29 (owner): element styling re-synced with current SteadyTakes —
+typography sizes (cardTitle/sectionHeader), accent hover/pressed states,
+12px-radius inputs with focus border and custom combo arrow, pill progress
+bar, 34px option-checkbox rows (``[exclude="true"]``) and flat nav buttons
+(``[nav="true"]``, used by «О приложении» in the sidebar footer).
 """
 
 from __future__ import annotations
@@ -34,6 +39,8 @@ TEXT_MUTED = "#c8ccd8"  # foregroundMuted (captions)
 TEXT_FAINT = "#a0a4b2"  # foregroundExtraMuted (meta)
 
 ACCENT = "#3b6fcf"  # primary action / focus
+ACCENT_HOVER = "#4a7fd8"
+ACCENT_PRESSED = "#3563b8"
 ACCENT_BRIGHT = "#7eaaeb"  # links / active icons
 INFO_BRIGHT = "#b4d0fc"  # light blue
 DANGER = "#c44a55"
@@ -42,6 +49,7 @@ SUCCESS = "#4ade80"
 WARN = "#f5c451"
 ON_ACCENT = "#f7f9ff"  # text/icons on an accent-filled surface
 ON_DANGER_TEXT = "#ffffff"  # text/icons on a danger-filled surface
+ON_LIGHT = "#0b0d11"  # text/icons on a light chip / input selection (SteadyTakes)
 
 # ---- geometry -------------------------------------------------------------
 RADIUS = 8  # rows / buttons / tabs
@@ -62,17 +70,17 @@ QWidget, QMainWindow, QDialog {{ background: {BG}; }}
 QLabel {{ background: transparent; color: {TEXT_MUTED}; }}
 QLabel#title {{ color: {TEXT}; font-size: 15px; font-weight: 600; }}
 QLabel#breadcrumb {{ color: {TEXT_FAINT}; font-size: 13px; }}
-QLabel#sectionHeader {{ color: {ACCENT_BRIGHT}; font-size: 12px; font-weight: 600; letter-spacing: 0.4px; }}
+QLabel#sectionHeader {{ color: {TEXT_FAINT}; font-size: 12.5px; font-weight: 600; }}
 QLabel#meta {{ color: {TEXT_FAINT}; font-size: 12px; }}
 QLabel#hint {{ color: {TEXT_MUTED}; font-size: 12px; padding: 4px 12px 0 12px; }}
 QLabel#emptyState {{ color: {TEXT_FAINT}; padding: 16px; }}
-QLabel#cardTitle {{ color: {TEXT_FAINT}; font-size: 11px; font-weight: 600; }}
+QLabel#cardTitle {{ color: {TEXT_FAINT}; font-size: 12px; font-weight: 600; letter-spacing: 0.6px; }}
 QLabel#statusText {{ color: {TEXT_MUTED}; font-size: 12px; }}
 
 /* ---------- chips / badges ---------- */
-QLabel#chip {{
+QLabel#badge, QLabel#chip {{
     background: {SURFACE}; border: 1px solid {BORDER}; border-radius: {RADIUS_PILL}px;
-    padding: 4px 12px; color: {TEXT_MUTED}; font-weight: 600; font-size: 12px;
+    padding: 5px 12px; color: {TEXT_MUTED}; font-weight: 600; font-size: 12px;
 }}
 
 /* ---------- surfaces ---------- */
@@ -94,7 +102,8 @@ QPushButton:disabled {{ color: {TEXT_FAINT}; background: {SURFACE}; border-color
 QPushButton[accent="true"] {{
     background: {ACCENT}; border-color: {ACCENT}; color: {ON_ACCENT}; font-weight: 600;
 }}
-QPushButton[accent="true"]:hover {{ background: {ACCENT_BRIGHT}; border-color: {ACCENT_BRIGHT}; }}
+QPushButton[accent="true"]:hover {{ background: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}
+QPushButton[accent="true"]:pressed {{ background: {ACCENT_PRESSED}; }}
 QPushButton[accent="true"]:disabled {{ background: {SURFACE}; border-color: {BORDER}; color: {TEXT_FAINT}; }}
 QPushButton[danger="true"] {{ background: {DANGER}; border-color: {DANGER}; color: {ON_DANGER_TEXT}; }}
 QPushButton[danger="true"]:hover {{ background: {CTA}; border-color: {CTA}; }}
@@ -112,17 +121,63 @@ QGroupBox::title {{
     padding: 0 0 4px 0;
 }}
 
+/* sidebar navigation rows (SteadyTakes footer buttons, e.g. «О приложении») */
+QPushButton[nav="true"] {{
+    background: transparent; border: none; border-radius: {RADIUS}px;
+    padding: 8px 12px; color: {TEXT_MUTED}; text-align: left;
+}}
+QPushButton[nav="true"]:hover {{ background: {SURFACE_2}; color: {TEXT}; }}
+QPushButton[nav="true"]:checked {{ background: {SURFACE_2}; color: {TEXT}; font-weight: 600; }}
+QPushButton[nav="true"]:disabled {{ color: {TEXT_FAINT}; background: transparent; }}
+
 /* ---------- checkboxes ---------- */
-QCheckBox {{ background: transparent; color: {TEXT_MUTED}; spacing: 10px; padding: 3px 0; }}
+QCheckBox {{ background: transparent; color: {TEXT_MUTED}; spacing: 10px; }}
 QCheckBox:hover {{ color: {TEXT}; }}
 QCheckBox:disabled {{ color: {TEXT_FAINT}; }}
-QCheckBox::indicator {{
-    width: 16px; height: 16px; border-radius: 4px;
-    border: 1px solid {SURFACE_4}; background: {SURFACE_2};
+/* sidebar option checkboxes (SteadyTakes [exclude="true"]): a flat indicator
+   matching the panel surface, in a 34 px row like the nav buttons */
+QCheckBox[exclude="true"] {{
+    color: {TEXT_MUTED}; spacing: 10px; background: none;
+    padding: 8px 0px;
 }}
-QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
-QCheckBox::indicator:checked:hover {{ background: {ACCENT_BRIGHT}; border-color: {ACCENT_BRIGHT}; }}
-QCheckBox::indicator:disabled {{ border-color: {BORDER}; background: {SURFACE}; }}
+QCheckBox[exclude="true"]::indicator {{
+    width: 15px; height: 15px; border: 1px solid {BORDER_STRONG};
+    border-radius: 3px; background: {SURFACE};
+}}
+QCheckBox[exclude="true"]::indicator:hover {{ border-color: {ACCENT}; }}
+QCheckBox[exclude="true"]::indicator:checked {{
+    background: {ACCENT}; border-color: {ACCENT};
+}}
+QCheckBox[exclude="true"]:disabled, QCheckBox[exclude="true"]:disabled::indicator {{
+    color: {TEXT_FAINT}; border-color: {BORDER}; background: {SURFACE};
+}}
+
+/* ---------- inputs ---------- */
+QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
+    background: {SURFACE}; border: 1px solid {BORDER}; border-radius: {RADIUS_CARD}px;
+    padding: 6px 12px; selection-background-color: {ACCENT}; selection-color: {ON_LIGHT};
+}}
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {ACCENT_BRIGHT}; }}
+QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled {{ color: {TEXT_FAINT}; }}
+QComboBox::drop-down {{ border: none; width: 20px; }}
+QComboBox::down-arrow {{
+    width: 0; height: 0;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid {TEXT_MUTED};
+}}
+QComboBox::down-arrow:disabled {{ border-top-color: {TEXT_FAINT}; }}
+QComboBox QAbstractItemView {{
+    background: {SURFACE}; border: 1px solid {SURFACE_4}; border-radius: {RADIUS}px;
+    padding: 4px; selection-background-color: {ACCENT}; selection-color: {ON_ACCENT};
+}}
+
+/* ---------- progress ---------- */
+QProgressBar {{
+    background: {SURFACE}; border: 1px solid {BORDER}; border-radius: {RADIUS_PILL}px;
+    text-align: center; height: 12px; color: {TEXT_FAINT};
+}}
+QProgressBar::chunk {{ background: {ACCENT}; border-radius: {RADIUS_PILL}px; }}
 
 /* ---------- data views ---------- */
 QTableWidget, QTableView, QTreeWidget, QTreeView {{

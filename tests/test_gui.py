@@ -61,6 +61,12 @@ def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # no
     assert not hasattr(window, "_master_copy")
     assert not hasattr(window, "_watcher_check")  # D25: insert-popup offer removed
     assert window._watcher is None  # watcher thread is not started (D25)
+    # D29: SteadyTakes element styling hooks
+    assert window._about_btn.property("nav") is True
+    assert window._verify_hashes.property("exclude") is True
+    assert window._scan_btn.minimumHeight() == 38
+    assert window._copy_btn.minimumHeight() == 38
+    assert window._progress.minimumHeight() == 16
     assert not window._verify_hashes.isChecked()  # sha256 verify off by default (M4)
     window._verify_hashes.setChecked(True)
     assert window._settings.verify_hashes is True  # toggle persists to settings

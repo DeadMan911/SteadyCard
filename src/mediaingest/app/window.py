@@ -230,6 +230,7 @@ class _Card(QFrame):
         self.body.setContentsMargins(16, 16, 16, 16)
         self.body.setSpacing(8)
         caption = QLabel(title, self)
+        caption.setObjectName("sectionHeader")  # SteadyTakes section style (D29)
         caption.setObjectName("cardTitle")
         self.body.addWidget(caption)
 
@@ -360,16 +361,19 @@ class MainWindow(QMainWindow):
         self._proxy_caption.setObjectName("cardTitle")
         body.addWidget(self._proxy_caption)
         self._copy_proxy = QCheckBox(i18n.t("Переносить Proxy"), card)
+        self._copy_proxy.setProperty("exclude", True)  # SteadyTakes option row (D29)
         self._copy_proxy.setChecked(self._settings.copy_proxy)
         self._copy_proxy.toggled.connect(self._on_copy_proxy_toggled)
         body.addWidget(self._copy_proxy)
         self._proxy_resolve = QCheckBox(i18n.t("Формат DaVinci Resolve Studio"), card)
+        self._proxy_resolve.setProperty("exclude", True)
         self._proxy_resolve.setChecked(self._settings.proxy_resolve)
         self._proxy_resolve.setEnabled(self._settings.copy_proxy)
         self._proxy_resolve.toggled.connect(self._on_proxy_resolve_toggled)
         body.addWidget(self._proxy_resolve)
 
         self._verify_hashes = QCheckBox(i18n.t("Проверять sha256 копий"), card)
+        self._verify_hashes.setProperty("exclude", True)
         self._verify_hashes.setChecked(self._settings.verify_hashes)
         self._verify_hashes.toggled.connect(self._on_verify_toggled)
         body.addWidget(self._verify_hashes)
@@ -383,6 +387,7 @@ class MainWindow(QMainWindow):
         self._family_checks: dict[str, QCheckBox] = {}
         for info in FAMILIES.values():
             check = QCheckBox(i18n.t(info.label), card)
+            check.setProperty("exclude", True)
             check.setChecked(info.status is FamilyStatus.READY and info.default_enabled)
             if info.status is not FamilyStatus.READY:
                 check.setEnabled(False)
@@ -417,6 +422,7 @@ class MainWindow(QMainWindow):
         body.addStretch(1)
         # D25: «О приложении» — sidebar footer button, as in SteadyTakes.
         self._about_btn = QPushButton(i18n.t("О приложении"), card)
+        self._about_btn.setProperty("nav", True)  # SteadyTakes sidebar footer button (D29)
         self._about_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._about_btn.setToolTip(i18n.t("О приложении: версия и ссылки"))
         self._about_btn.clicked.connect(self._open_about_dialog)
@@ -443,15 +449,19 @@ class MainWindow(QMainWindow):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(6)
         self._scan_btn = QPushButton(i18n.t("Сканировать"), block)
+        self._scan_btn.setMinimumHeight(38)  # SteadyTakes action-button height (D29)
         self._scan_btn.clicked.connect(self._on_scan)
         self._copy_btn = QPushButton(i18n.t("Копировать"), block)
+        self._copy_btn.setMinimumHeight(38)
         self._copy_btn.setProperty("accent", True)
         self._copy_btn.clicked.connect(self._on_copy)
         self._cancel_btn = QPushButton(i18n.t("Отмена"), block)
+        self._cancel_btn.setMinimumHeight(38)
         self._cancel_btn.setVisible(False)
         self._cancel_btn.clicked.connect(self._on_cancel)
         body.addLayout(_row(self._scan_btn, self._copy_btn, self._cancel_btn, stretch_last=False))
         self._progress = QProgressBar(block)
+        self._progress.setMinimumHeight(16)  # SteadyTakes progress height (D29)
         self._progress.setEnabled(False)  # visible but inactive when idle (D25)
         body.addWidget(self._progress)
         return block
