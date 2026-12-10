@@ -111,18 +111,37 @@ def test_copy2_preserves_mtime(dji_card, tmp_path: Path) -> None:
     assert dest.stat().st_mtime_ns == source.stat().st_mtime_ns
 
 
-def test_ledger_lost_duplicates_instead_of_overwrite(dji_card, tmp_path: Path) -> None:
-    """Ledger deleted → existing files must still never be overwritten."""
+def test_ledger_lost_same_size_at_dest_is_already_copied(dji_card, tmp_path: Path) -> None:
+    """D38 (owner, live Panasonic case): the destination files themselves
+    are ground truth — a lost/unreadable ledger must NOT re-copy them as
+    _dup<N> when the planned target already holds the exact size."""
     card = dji_card()
     root = tmp_path / "root"
     execute_copy(build_plan(card, root))
     (root / copyplan.LEDGER_NAME).unlink()
     plan = build_plan(card, root)
-    assert all(e.action == "copy" for e in plan.entries)
-    assert all(e.dest.name.endswith("_dup1.MP4") or e.dest.name.endswith("_dup1.WAV") for e in plan.entries)
+    assert plan.entries and all(e.action == "already-copied" for e in plan.entries)
+    summary = execute_copy(plan)
+    assert summary.copied == [] and summary.ok
+    assert not list(root.rglob("*_dup*"))
+
+
+def test_ledger_lost_wrong_size_at_dest_copies_as_dup(dji_card, tmp_path: Path) -> None:
+    """D38: same name but different size at the planned path is NOT the
+    copy — it copies beside it as _dup1 and leaves the file untouched."""
+    card = dji_card()
+    root = tmp_path / "root"
+    execute_copy(build_plan(card, root))
+    (root / copyplan.LEDGER_NAME).unlink()
+    truncated = root / "cam2 pocket4p dlog 4K" / "DJI_0001.MP4"
+    short = truncated.read_bytes()[:10]
+    truncated.write_bytes(short)
+    plan = build_plan(card, root)
+    entry = next(e for e in plan.entries if e.source.name == "DJI_0001.MP4")
+    assert entry.action == "copy" and entry.dest.name == "DJI_0001_dup1.MP4"
     execute_copy(plan)
-    video_dir = root / "cam2 pocket4p dlog 4K"
-    assert (video_dir / "DJI_0001.MP4").read_bytes() == (video_dir / "DJI_0001_dup1.MP4").read_bytes()
+    assert entry.dest.read_bytes() == (card / "DCIM" / "100MEDIA" / "DJI_0001.MP4").read_bytes()
+    assert truncated.read_bytes() == short
 
 
 def test_report_lists_unknowns(dji_card, tmp_path: Path) -> None:
@@ -576,3 +595,48 @@ def test_legacy_service_files_are_read_then_migrated(dji_card, tmp_path: Path) -
     assert not (root / copyplan.LEGACY_REPORT_NAME).exists()
     ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
     assert len(ledger["entries"]) == 3  # migrated record + re-copied file
+
+
+# ---- D38: renamed mountpoint + pause ----------------------------------------
+
+
+def test_ledger_from_renamed_mountpoint_still_matches(dji_card, tmp_path: Path) -> None:
+    """D38: same card remounted under another name («LUMIX 1») — the
+    recorded source path differs, but relpath tail + recorded mtime +
+    on-disk size still prove the copy."""
+    card = dji_card()
+    root = tmp_path / "root"
+    execute_copy(build_plan(card, root))
+    path = root / copyplan.LEDGER_NAME
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for rec in data["entries"].values():
+        rec["source"] = str(rec["source"]).replace(str(card), "/Volumes/RENAMED-CARD")
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    plan = build_plan(card, root)
+    assert plan.entries and all(e.action == "already-copied" for e in plan.entries)
+
+
+def test_pause_blocks_copy_until_resumed(dji_card, tmp_path: Path) -> None:
+    """D38: should_pause holds the copy before the next chunk; resuming
+    finishes normally and cancel still wins over a pause."""
+    import threading
+
+    card = dji_card()
+    root = tmp_path / "root"
+    allowed = threading.Event()  # clear = paused
+    outcome: dict[str, object] = {}
+
+    def run() -> None:
+        outcome["summary"] = execute_copy(build_plan(card, root), should_pause=lambda: not allowed.is_set())
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join(timeout=0.6)
+    assert thread.is_alive()  # held by the pause, nothing committed yet
+    assert not list(root.rglob("*.MP4")) and not list(root.rglob("*.WAV"))
+    allowed.set()
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert outcome["summary"].ok  # type: ignore[attr-defined]
+    assert len(outcome["summary"].copied) == 3  # type: ignore[attr-defined]

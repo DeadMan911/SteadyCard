@@ -143,6 +143,23 @@ versions match GitHub releases (tags). Every release updates this file.
   ledger and report are now dotfiles (`.mediaingest_…`), invisible in
   Finder; legacy visible names are still read for compatibility and are
   renamed automatically on the next copy run — copied media untouched.
+- **RU:** новая последовательность действий (D38, владелец): при открытии
+  активны только источник и настройки; карта/опции сами перестраивают план
+  (кнопка «Сканировать» убрана), после источника подсвечивается назначение,
+  после назначения — «Сверка копий»; сверка с назначением идёт по фактическим
+  файлам и размерам, а не только по журналу (уже лежащие файлы больше не
+  копируются повторно как `_dup1`); колонка переименована в «Статус»
+  («Готово к копированию» / «Уже скопировано»); «Копировать» стартует сразу,
+  без окна подтверждения, во время копирования превращается в «Пауза» /
+  «Продолжить», рядом «Отмена».
+- **EN:** new action sequence (D38, owner): on open only source and settings
+  are active; card/options re-plan automatically (Scan button removed), the
+  destination highlights after a source is picked and “Verify copies”
+  unlocks after a destination; destination matching uses the actual files
+  and sizes, not just the ledger (files already there are no longer
+  re-copied as `_dup1`); the column is now “Status” (“Ready to copy” /
+  “Already copied”); Copy starts immediately with no confirmation dialog,
+  turns into Pause/Resume while running, with Cancel beside it.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

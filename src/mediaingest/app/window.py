@@ -74,7 +74,7 @@ _DONATE_HOLDER: list[DonateDialog] = []
 
 __all__ = ["MainWindow", "WorkerThread", "default_root_name"]
 
-TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Папка", "Действие / причина")
+TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Папка", "Статус")  # D38 (owner)
 
 # Canonical strings translated via i18n.t(); the completeness test (test_i18n)
 # checks every one of them has an EN overlay entry.
@@ -113,9 +113,9 @@ UI_STRINGS: tuple[str, ...] = (
     "Отчёт",
     "Отмена",
     "Пропустить",
-    "Подтвердить копирование",
-    "Скопировать материалы с карты",
-    "Копирование отменено",
+    "Готово к копированию",
+    "Пауза",
+    "Продолжить",
     "О приложении",
     "О приложении: версия и ссылки",
     "Версия",
@@ -240,7 +240,6 @@ class WorkerThread(QThread):
     progressed_bytes = Signal(object, object, str, object, object, object)
     plan_built = Signal(object)  # CopyPlan, as soon as it exists (D33)
     stage = Signal(str)
-    confirm_requested = Signal(str, str, int, int)  # card name, root, files, bytes (D23)
     done_ok = Signal(object)  # CopyPlan (scan) | CopySummary (copy)
     done_fail = Signal(str)
 
@@ -266,16 +265,19 @@ class WorkerThread(QThread):
         # root=None-means-scan convention made scans destination-blind).
         self._run_copy = run_copy
         self._stop = False
-        self._confirm_event = threading.Event()
-        self._confirm_ok = False
+        self._resume_event = threading.Event()  # D38: pause gate (set = running)
+        self._resume_event.set()
 
     def cancel(self) -> None:
         self._stop = True
+        self._resume_event.set()  # wake a paused copy so it can stop now
 
-    def answer_confirm(self, ok: bool) -> None:
-        """Resolve the pre-copy confirmation (D23; called from the GUI thread)."""
-        self._confirm_ok = ok
-        self._confirm_event.set()
+    def pause(self) -> None:
+        """D38: hold the copy before the next chunk (GUI «Пауза» button)."""
+        self._resume_event.clear()
+
+    def resume(self) -> None:
+        self._resume_event.set()
 
     def run(self) -> None:
         try:
@@ -302,18 +304,11 @@ class WorkerThread(QThread):
                 migrate_legacy_service_files(self._root)
                 self.done_ok.emit(plan)
                 return
+            # D38 (owner): pressing «Копировать» IS the go-ahead — copying
+            # starts immediately (no extra confirmation dialog; the old
+            # D23/D25 confirm gate is retired).  The button turns into
+            # «Пауза» while running, «Отмена» stays beside it.
             self.stage.emit(i18n.t("Копирование…"))
-            # D23: one-time confirmation before any bytes move (replaces the
-            # persistent copy master switch); GUI thread answers via signal.
-            self.confirm_requested.emit(
-                Path(self._card).name, str(self._root), total, sum(e.size for e in todo)
-            )
-            while not self._confirm_event.wait(0.05):
-                if self._stop:
-                    break
-            if self._stop or not self._confirm_ok:
-                self.done_fail.emit(i18n.t("Копирование отменено"))
-                return
 
             meta: dict[int, tuple[int, int, int]] = {}
             before = 0
@@ -339,6 +334,7 @@ class WorkerThread(QThread):
                 progress=progress,
                 progress_bytes=progress_bytes,
                 should_stop=lambda: self._stop,
+                should_pause=lambda: not self._resume_event.is_set(),
             )
             if summary.cancelled:
                 self.done_fail.emit(i18n.t("Копирование остановлено"))
@@ -388,6 +384,8 @@ class MainWindow(QMainWindow):
         self._plan: CopyPlan | None = None
         self._worker: WorkerThread | None = None
         self._worker_was_copy = False  # D36: distinguishes copy-noop status
+        self._busy = False  # D38: flow-state source of truth (see _update_flow_state)
+        self._paused = False  # D38: copy held via the «Пауза» button
         self._watcher: WatcherThread | None = None
         self._retiring_watchers: list[WatcherThread] = []  # stopped, still finishing
         self._dialog: CardDialog | None = None
@@ -519,6 +517,7 @@ class MainWindow(QMainWindow):
         body.addWidget(self._card_caption)
         self._card_edit = QLineEdit(card)
         self._card_edit.setPlaceholderText("/Volumes/…")
+        self._card_edit.editingFinished.connect(self._maybe_refresh_plan)  # D38: typed path auto-plans
         self._card_pick = QPushButton(i18n.t("Выбрать…"), card)
         self._card_pick.setProperty("nav", True)  # D31: flat row, no box (SteadyTakes)
         self._card_pick.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -567,6 +566,7 @@ class MainWindow(QMainWindow):
         body.addWidget(self._date_caption)
         self._date_edit = QLineEdit(card)
         self._date_edit.setPlaceholderText("YYYY-MM-DD")
+        self._date_edit.editingFinished.connect(self._maybe_refresh_plan)  # D38: filter edit re-plans
         body.addWidget(self._date_edit)
 
         # D32: «Язык интерфейса» moved to the bottom of the right panel.
@@ -659,6 +659,8 @@ class MainWindow(QMainWindow):
             check = QCheckBox(i18n.t(info.label), card)
             check.setProperty("exclude", True)
             check.setChecked(info.status is FamilyStatus.READY and info.default_enabled)
+            check.setProperty("detectorReady", info.status is FamilyStatus.READY)  # D38 flow enablement
+            check.toggled.connect(lambda _checked=False: self._maybe_refresh_plan())
             if info.status is not FamilyStatus.READY:
                 check.setEnabled(False)
                 check.setText(f"{i18n.t(info.label)}{i18n.t(' (нужен образец)')}")
@@ -691,25 +693,24 @@ class MainWindow(QMainWindow):
         return self._table
 
     def _build_actions_block(self, parent: QWidget) -> QWidget:
-        """Scan/Copy buttons at the top of the middle window, progress bar
-        under them (D25/D26, owner layout — like «Анализ» in SteadyTakes).
-        The bar is always visible; disabled while no process is running."""
+        """Copy/Pause + Cancel at the top of the middle window, progress bar
+        under them (D38 owner flow — no manual «Сканировать» button: picking
+        a source (or changing options) re-plans automatically; ``_on_scan``
+        remains the internal/carded-dialog re-plan entry).  The same primary
+        button reads «Копировать» → «Пауза» → «Продолжить» by state."""
         block = QWidget(parent)
         body = QVBoxLayout(block)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(6)
-        self._scan_btn = QPushButton(i18n.t("Сканировать"), block)
-        self._scan_btn.setMinimumHeight(38)  # SteadyTakes action-button height (D29)
-        self._scan_btn.clicked.connect(self._on_scan)
         self._copy_btn = QPushButton(i18n.t("Копировать"), block)
         self._copy_btn.setMinimumHeight(38)
         self._copy_btn.setProperty("accent", True)
-        self._copy_btn.clicked.connect(self._on_copy)
+        self._copy_btn.clicked.connect(self._on_copy_action)
         self._cancel_btn = QPushButton(i18n.t("Отмена"), block)
         self._cancel_btn.setMinimumHeight(38)
         self._cancel_btn.setVisible(False)
         self._cancel_btn.clicked.connect(self._on_cancel)
-        body.addLayout(_row(self._scan_btn, self._copy_btn, self._cancel_btn, stretch_last=False))
+        body.addLayout(_row(self._copy_btn, self._cancel_btn, stretch_last=False))
         self._progress = QProgressBar(block)
         self._progress.setMinimumHeight(16)  # SteadyTakes progress height (D29)
         self._progress.setEnabled(False)  # visible but inactive when idle (D25)
@@ -826,6 +827,7 @@ class MainWindow(QMainWindow):
         # right away — statuses flip to «already copied» visibly, instead
         # of the table keeping the stale destination-blind plan.
         self._maybe_refresh_plan()
+        self._update_flow_state()  # D38: verify radios etc. follow the stage
 
     def _on_pick_card(self) -> None:
         chosen = QFileDialog.getExistingDirectory(self, i18n.t("Выбрать…"))
@@ -852,11 +854,13 @@ class MainWindow(QMainWindow):
             self._proxy_resolve.setChecked(False)
         self._save_settings()
         self._update_proxy_hint()
+        self._maybe_refresh_plan()  # D38: options re-plan automatically
 
     def _on_proxy_resolve_toggled(self, checked: bool) -> None:
         self._settings.proxy_resolve = checked
         self._save_settings()
         self._update_proxy_hint()
+        self._maybe_refresh_plan()  # D38: options re-plan automatically
 
     def _update_proxy_hint(self) -> None:
         # D24: explanations live in tooltips, not in always-visible labels.
@@ -1019,6 +1023,20 @@ class MainWindow(QMainWindow):
         # marks already-copied files honestly (was: always root=None).
         self._start_worker(card, self._root, run_copy=False)
 
+    def _on_copy_action(self) -> None:
+        """D38: the primary button is Copy / Pause / Resume by state."""
+        if self._busy and self._worker_was_copy and self._worker is not None:
+            self._paused = not self._paused
+            if self._paused:
+                self._worker.pause()
+                self._status.setText(i18n.t("Пауза"))
+            else:
+                self._worker.resume()
+                self._status.setText(i18n.t("Копирование…"))
+            self._update_flow_state()
+            return
+        self._on_copy()
+
     def _on_copy(self) -> None:
         if self._root is None:
             self._status.setText(i18n.t("Сначала выберите назначение"))
@@ -1033,6 +1051,7 @@ class MainWindow(QMainWindow):
         if self._worker is not None and self._worker.isRunning():
             return  # D36: one worker at a time (auto-refresh races)
         self._worker_was_copy = run_copy
+        self._paused = False
         self._set_busy(True)
         # D33 (owner): the plan must NOT vanish while copying.  Keep the
         # table when the same card is re-run; clear it only for a different
@@ -1060,29 +1079,10 @@ class MainWindow(QMainWindow):
         self._worker.progressed_bytes.connect(self._on_progress_bytes)
         self._progress.setRange(0, 1000)  # D33: determinate permille from the start
         self._progress.setValue(0)
-        self._worker.confirm_requested.connect(self._on_confirm_requested)
         self._worker.done_ok.connect(self._on_worker_ok)
         self._worker.done_fail.connect(self._on_worker_fail)
         self._worker.finished.connect(lambda: self._set_busy(False))
         self._worker.start()
-
-    def _on_confirm_requested(self, card_name: str, _root_str: str, _files: int, _total: int) -> None:
-        if self._worker is not None:
-            self._worker.answer_confirm(self._ask_confirm_copy(card_name))
-
-    def _ask_confirm_copy(self, card_name: str) -> bool:
-        """D23/D25 pre-copy confirmation (thin wrapper; tests patch this).
-
-        D25 (owner): just confirm — one short question, no paths/counts
-        elaboration in the dialog."""
-        answer = QMessageBox.question(
-            self,
-            i18n.t("Подтвердить копирование"),
-            f"{i18n.t('Скопировать материалы с карты')} «{card_name}»?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        return answer == QMessageBox.StandardButton.Yes
 
     def _on_plan_built(self, plan: CopyPlan) -> None:
         """D33: fill the table as soon as the plan exists — during copying
@@ -1206,20 +1206,57 @@ class MainWindow(QMainWindow):
 
     def _on_worker_fail(self, message: str) -> None:
         self._summary_dialog = None
+        self._worker_was_copy = False  # D38: flow state must not stick on Pause
+        self._paused = False
         self._status.setText(message)
 
     def _set_busy(self, busy: bool) -> None:
-        self._scan_btn.setEnabled(not busy)
-        self._copy_btn.setEnabled(not busy)
-        self._cancel_btn.setVisible(busy)
-        self._report_btn.setEnabled(not busy)
+        self._busy = busy
         # D25: the bar stays visible; disabled (inactive) when idle.
-        self._progress.setEnabled(busy)
         if not busy:
+            self._paused = False
             self._progress.setRange(0, 1000)  # D33: permille scale
             self._progress.setValue(0)
             self._row_delegate.clear()
             self._copy_row = -1
+        self._update_flow_state()
+
+    def _update_flow_state(self) -> None:
+        """D38 staged enablement (owner sequence): source+settings first;
+        destination glows once a source exists; verify radios unlock after
+        a destination; Copy enables only with something to copy, and while
+        copying it reads Пауза/Продолжить.  Busy locks the option widgets."""
+        busy = self._busy
+        has_card = self._current_card() is not None
+        has_root = self._root is not None
+        copying = busy and self._worker_was_copy
+        self._card_edit.setEnabled(not busy)
+        self._card_pick.setEnabled(not busy)
+        dest_step = not busy and has_card and not self._root_locked
+        self._create_root_btn.setEnabled(dest_step)
+        self._choose_root_btn.setEnabled(dest_step)
+        highlight = dest_step and not has_root
+        for btn in (self._create_root_btn, self._choose_root_btn):
+            btn.setProperty("flowActive", highlight)
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+        self._verify_sha_radio.setEnabled(not busy and has_root)
+        self._verify_size_radio.setEnabled(not busy and has_root)
+        self._copy_proxy.setEnabled(not busy)
+        self._proxy_resolve.setEnabled(not busy and self._settings.copy_proxy)
+        self._date_edit.setEnabled(not busy)
+        for check in self._family_checks.values():
+            check.setEnabled(not busy and bool(check.property("detectorReady")))
+        self._report_btn.setEnabled(not busy)
+        self._cancel_btn.setVisible(busy)
+        self._progress.setEnabled(busy)
+        if copying:
+            self._copy_btn.setText(i18n.t("Продолжить") if self._paused else i18n.t("Пауза"))
+            self._copy_btn.setEnabled(True)
+        else:
+            self._copy_btn.setText(i18n.t("Копировать"))
+            todo = len(self._plan.copy_entries()) if self._plan is not None else 0
+            self._copy_btn.setEnabled(not busy and has_card and has_root and todo > 0)
 
     def _on_cancel(self) -> None:
         if self._worker is not None:
@@ -1262,7 +1299,7 @@ class MainWindow(QMainWindow):
             # tokens (copy/already-copied) read as noise in the RU UI and
             # hid whether a file was already copied.
             if entry.action == "copy":
-                action = i18n.t("Копировать")
+                action = i18n.t("Готово к копированию")  # D38 (owner): Статус column
             elif entry.action == "already-copied":
                 action = i18n.t("Уже скопировано")
             else:
@@ -1286,9 +1323,7 @@ class MainWindow(QMainWindow):
 
     def _retranslate(self) -> None:
         self.setWindowTitle(i18n.t("SteadyCard — сортировка карт памяти"))
-        self._scan_btn.setText(i18n.t("Сканировать"))
-        self._copy_btn.setText(i18n.t("Копировать"))
-        self._cancel_btn.setText(i18n.t("Отмена"))
+        self._cancel_btn.setText(i18n.t("Отмена"))  # copy button text: flow state (D38)
         self._report_btn.setText(i18n.t("Отчёт"))
         self._create_root_btn.setText(i18n.t("Создать…"))
         self._choose_root_btn.setText(i18n.t("Выбрать…"))
@@ -1322,6 +1357,7 @@ class MainWindow(QMainWindow):
         )
         self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
         self._status.setText(i18n.t("Готово"))
+        self._update_flow_state()  # D38: localized Copy/Pause/Resume label
 
     # ---- donation offer on exit (D21, hardened D33) ------------------------
 

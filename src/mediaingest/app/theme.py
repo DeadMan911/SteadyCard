@@ -137,6 +137,10 @@ QPushButton[nav="true"] {{
 QPushButton[nav="true"]:hover {{ background: {SURFACE_2}; color: {TEXT}; }}
 QPushButton[nav="true"]:checked {{ background: {SURFACE_2}; color: {TEXT}; font-weight: 600; }}
 QPushButton[nav="true"]:disabled {{ color: {TEXT_FAINT}; background: transparent; }}
+/* D38 flow highlight: the next step in the sequence (destination choice
+   right after a source was picked) glows accent until taken. */
+QPushButton[nav="true"][flowActive="true"] {{ color: {ACCENT}; font-weight: 600; }}
+QPushButton[nav="true"][flowActive="true"]:hover {{ color: {ACCENT_HOVER}; }}
 
 /* ---------- checkboxes ---------- */
 QCheckBox {{ background: transparent; color: {TEXT_MUTED}; spacing: 10px; }}

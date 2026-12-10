@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import shutil
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -151,15 +152,15 @@ def build_plan(
         else:
             dest_dir = root / folder
             name = profile.path.name
-            ledger_hit = _ledger_match(ledger, card, profile.path, size, root=root)
-            if ledger_hit is not None and (root / ledger_hit).is_file():
-                dest = root / ledger_hit
-                action, reason = "already-copied", "уже скопирован (ledger)"
-            elif (dest_dir / name).is_file():
-                # Ledger lost, but a file with this name exists → _dup<N>,
-                # never overwrite (docs/ARCHITECTURE.md §6).
-                dest = dest_dir / _free_name(dest_dir, name, existing_names)
+            existing = _existing_copy_target(
+                root, dest_dir, name, size, ledger=ledger, card=card, source=profile.path
+            )
+            if existing is not None:
+                dest = existing
+                action, reason = "already-copied", "уже в назначении"
             else:
+                # A different-size file with this name exists → _dup<N>,
+                # never overwrite (docs/ARCHITECTURE.md §6).
                 dest = dest_dir / _free_name(dest_dir, name, existing_names)
         if action == "copy" and date_filter is not None and profile.kind is MediaKind.AUDIO:
             if profile.record_date is None:
@@ -290,10 +291,12 @@ def _proxy_entries(
             else:
                 dest_dir = root / f"{folder} SUB"
                 name = profile.path.name
-            ledger_hit = _ledger_match(ledger, card, profile.path, size, root=root)
-            if ledger_hit is not None and (root / ledger_hit).is_file():
-                dest = root / ledger_hit
-                action, reason = "already-copied", "уже скопирован (ledger)"
+            existing = _existing_copy_target(
+                root, dest_dir, name, size, ledger=ledger, card=card, source=profile.path
+            )
+            if existing is not None:
+                dest = existing
+                action, reason = "already-copied", "уже в назначении"
             else:
                 dest = dest_dir / _free_name(dest_dir, name, existing_names)
         entry = PlanEntry(
@@ -342,10 +345,12 @@ def _sidecar_entries(
         dest = sidecar
         if root is not None:
             dest_dir = root / folder
-            ledger_hit = _ledger_match(ledger, card, sidecar, size, root=root)
-            if ledger_hit is not None and (root / ledger_hit).is_file():
-                dest = root / ledger_hit
-                action, reason = "already-copied", "уже скопирован (ledger)"
+            existing = _existing_copy_target(
+                root, dest_dir, sidecar.name, size, ledger=ledger, card=card, source=sidecar
+            )
+            if existing is not None:
+                dest = existing
+                action, reason = "already-copied", "уже в назначении"
             else:
                 dest = dest_dir / _free_name(dest_dir, sidecar.name, existing_names)
         entries.append(
@@ -408,21 +413,36 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _wait_while_paused(
+    should_pause: Callable[[], bool] | None,
+    should_stop: Callable[[], bool] | None,
+) -> bool:
+    """Block while paused (D38 GUI pause button); True means stop now."""
+    while should_pause is not None and should_pause():
+        if should_stop is not None and should_stop():
+            return True
+        time.sleep(0.05)
+    return should_stop is not None and should_stop()
+
+
 def _copy_with_progress(
     src: Path,
     tmp: Path,
     on_bytes: Callable[[int], None] | None,
     should_stop: Callable[[], bool] | None,
+    should_pause: Callable[[], bool] | None = None,
 ) -> bool:
     """Chunked copy src→tmp (metadata via copystat, like copy2).
 
     ``on_bytes`` receives bytes copied within this file after each chunk.
     Returns False when ``should_stop`` fires mid-file (caller cleans up).
+    Pausing (D38) merely waits before the next chunk — the ``.part`` file
+    and progress stay intact, and cancel wakes the wait immediately.
     """
     copied = 0
     with src.open("rb") as fin, tmp.open("wb") as fout:
         while True:
-            if should_stop is not None and should_stop():
+            if _wait_while_paused(should_pause, should_stop):
                 return False
             chunk = fin.read(1024 * 1024)
             if not chunk:
@@ -446,6 +466,7 @@ def execute_copy(
     progress: Callable[[PlanEntry], None] | None = None,
     progress_bytes: Callable[[int, int, PlanEntry], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    should_pause: Callable[[], bool] | None = None,
 ) -> CopySummary:
     """Copy planned files into the plan root; update ledger and write report.
 
@@ -478,7 +499,7 @@ def execute_copy(
     grand_total = sum(e.size for e in todo)
     done_before = 0
     for entry in todo:
-        if should_stop is not None and should_stop():
+        if _wait_while_paused(should_pause, should_stop):
             summary.cancelled = True
             break
         dest_dir = entry.dest.parent
@@ -491,7 +512,11 @@ def execute_copy(
 
         try:
             finished = _copy_with_progress(
-                entry.source, tmp, _entry_bytes if progress_bytes is not None else None, should_stop
+                entry.source,
+                tmp,
+                _entry_bytes if progress_bytes is not None else None,
+                should_stop,
+                should_pause,
             )
             if finished and not _commit_part(tmp, entry.dest):
                 # D35: a file appeared at dest after planning — never
@@ -693,7 +718,15 @@ def _ledger_match(
         if rec.get("relpath") != rel or str(rec.get("size")) != str(size):
             continue
         recorded_source = rec.get("source")
-        if recorded_source and str(recorded_source) != str(source):
+        # D38: the same card can remount under another name between sessions
+        # (/Volumes/LUMIX → «LUMIX 1»).  Accept the same relpath tail only
+        # when an mtime tripwire was recorded (checked just below); legacy
+        # records without mtime keep the exact-path check.
+        if (
+            recorded_source
+            and str(recorded_source) != str(source)
+            and (rec.get("source_mtime_ns") is None or not str(recorded_source).endswith("/" + rel))
+        ):
             continue
         if rec.get("source_mtime_ns") is not None:
             if not mtime_loaded:
@@ -709,6 +742,49 @@ def _ledger_match(
             except OSError:
                 continue
         return target
+    return None
+
+
+def _ledger_has_relpath(
+    ledger: dict[str, dict[str, object]],
+    card: Path,
+    source: Path,
+) -> bool:
+    """True when the ledger holds ANY record for this card-relative path."""
+    try:
+        rel = source.relative_to(card).as_posix()
+    except ValueError:
+        rel = source.name
+    return any(rec.get("relpath") == rel for rec in ledger.values())
+
+
+def _existing_copy_target(
+    root: Path,
+    dest_dir: Path,
+    name: str,
+    size: int,
+    *,
+    ledger: dict[str, dict[str, object]],
+    card: Path,
+    source: Path,
+) -> Path | None:
+    """Where an already-present copy lives, or None (D38, owner).
+
+    Ground truth is the destination itself, not the service ledger: a
+    strong ledger match wins first; failing that, a file already sitting
+    at the planned path with the source's exact size counts as copied —
+    but only when the ledger holds no (non-matching) record for this
+    relpath.  That last guard keeps a different card's same-name/same-size
+    file from being silently skipped while its ledger record is present
+    (D35/M1), while a lost/unreadable ledger no longer causes ``_dup<N>``
+    copies of files that are visibly already there.
+    """
+    hit = _ledger_match(ledger, card, source, size, root=root)
+    if hit is not None and (root / hit).is_file():
+        return root / hit
+    planned = dest_dir / name
+    if planned.is_file() and _size_of(planned) == size and not _ledger_has_relpath(ledger, card, source):
+        return planned
     return None
 
 

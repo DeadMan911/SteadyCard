@@ -71,7 +71,9 @@ def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # no
     window = MainWindow(GuiSettings(), store=store)
     assert "SteadyCard" in window.windowTitle()
     assert window._table.columnCount() == 4
-    assert window._copy_btn.isEnabled()  # D23: no master switch; confirm gates copying
+    assert not window._copy_btn.isEnabled()  # D38: nothing to copy before source+destination
+    assert not window._choose_root_btn.isEnabled()  # D38: destination unlocks after a source
+    assert not window._verify_sha_radio.isEnabled()  # D38: verify unlocks after a destination
     assert not hasattr(window, "_master_copy")
     assert not hasattr(window, "_watcher_check")  # D25: insert-popup offer removed
     assert window._watcher is None  # watcher thread is not started (D25)
@@ -80,7 +82,6 @@ def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # no
     # D32: copy verification lives in the right panel as exclusive radios
     assert window._verify_size_radio.isChecked()  # size-only by default (M4)
     assert not window._verify_sha_radio.isChecked()
-    assert window._scan_btn.minimumHeight() == 38
     assert window._copy_btn.minimumHeight() == 38
     assert window._progress.minimumHeight() == 16
     # D31: camera families live on the «Настройки» page, not the sidebar
@@ -136,21 +137,6 @@ def test_scan_fills_plan_table(qapp, card: Path, tmp_path: Path, store) -> None:
     window.close()
 
 
-def test_copy_declined_at_confirm(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
-    """D23: declining the pre-copy confirmation copies nothing."""
-    root = tmp_path / "shoot"
-    root.mkdir()
-    window = MainWindow(GuiSettings(language="ru"), store=store, root_dir=str(root))
-    window._ask_confirm_copy = lambda *a: False  # noqa: ARG005 - patched dialog answer
-    window._card_edit.setText(str(card))
-    window._on_copy()
-    assert window._worker is not None
-    _pump_worker(qapp, window._worker)
-    assert "отменено" in window._status.text()
-    assert not (root / "cam1 pocket4p dlog 4K").exists()
-    window.close()
-
-
 def test_progress_bytes_updates_bar(qapp, store) -> None:  # noqa: ANN001
     """D24/D25: byte progress drives the bar; the bar is always visible,
     disabled (inactive) while idle, enabled while running."""
@@ -184,24 +170,6 @@ def test_progress_bytes_updates_bar(qapp, store) -> None:  # noqa: ANN001
     i18n.set_language("system")
 
 
-def test_confirm_is_just_a_short_question(qapp, store, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
-    """D25 (owner): the pre-copy dialog just asks — no paths/counts."""
-    from PySide6.QtWidgets import QMessageBox
-
-    captured: dict[str, str] = {}
-
-    def fake_question(*args: object) -> QMessageBox.StandardButton:
-        captured["body"] = str(args[2])
-        return QMessageBox.StandardButton.No
-
-    monkeypatch.setattr(QMessageBox, "question", staticmethod(fake_question))
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
-    assert window._ask_confirm_copy("CARDX") is False
-    assert captured["body"] == "Скопировать материалы с карты «CARDX»?"
-    window.close()
-    i18n.set_language("system")
-
-
 def test_about_dialog_shows_version_and_links(qapp, store) -> None:  # noqa: ANN001
     """D25: «О приложении» mirrors the SteadyTakes about window."""
     from mediaingest.app.about_dialog import AboutDialog, app_version
@@ -230,8 +198,7 @@ def test_copy_flow_end_to_end(qapp, card: Path, tmp_path: Path, store) -> None: 
     root.mkdir()
     settings = GuiSettings(language="ru", watch_enabled=False)
     window = MainWindow(settings, store=store, root_dir=str(root))
-    window._ask_confirm_copy = lambda *a: True  # noqa: ARG005 - patched dialog answer
-    window._card_edit.setText(str(card))
+    window._card_edit.setText(str(card))  # D38: «Копировать» starts at once, no dialog
     window._on_copy()
     worker = window._worker
     assert worker is not None
@@ -256,7 +223,7 @@ def test_audio_date_filter_via_ui(qapp, card: Path, tmp_path: Path, store) -> No
     qapp.processEvents()
     actions = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
     assert any(a.startswith("Пропустить (") for a in actions)  # D36: localized action
-    assert any(a == "Копировать" for a in actions)
+    assert any(a.startswith("Готово к копированию") for a in actions)  # D38: Статус column
     window.close()
     i18n.set_language("system")
 
@@ -310,7 +277,6 @@ def test_watcher_dialog_copy_runs_copy(qapp, tmp_path: Path, store) -> None:  # 
 
     settings = GuiSettings(language="ru", watch_enabled=False)
     window = MainWindow(settings, store=store, root_dir=str(root))
-    window._ask_confirm_copy = lambda *a: True  # noqa: ARG005 - patched dialog answer
     window._on_volume_offered(str(card), "card", ["тест"])
     assert window._dialog is not None
     assert window._dialog._copy_btn.isEnabled()
@@ -453,57 +419,96 @@ def test_choose_root_refreshes_plan_to_already_copied(qapp, card: Path, tmp_path
     root = tmp_path / "shoot"
     root.mkdir()
     execute_copy(build_plan(card, root))  # «previous session» already copied
-    confirm_calls: list[tuple] = []
     window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
-    window._ask_confirm_copy = lambda *a: confirm_calls.append(a) or False  # noqa: ARG005
     window._card_edit.setText(str(card))
-    window._on_scan()  # no destination yet: honest «to copy» everywhere
+    window._on_scan()  # no destination yet: honest «ready» everywhere
     _pump_worker(qapp, window._worker)
     actions = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
-    assert actions and all(a.startswith("Копировать") for a in actions)
+    assert actions and all(a.startswith("Готово к копированию") for a in actions)
 
-    window._choose_root(root)  # D36: auto re-plan against the new ledger
+    window._choose_root(root)  # D38: auto re-plan against the destination
     assert window._worker is not None
     _pump_worker(qapp, window._worker)
     actions = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
     assert all(a == "Уже скопировано" for a in actions)
     assert "уже скопировано: 3" in window._status.text()
-    assert confirm_calls == []  # scanning never asks to copy
+    assert window._verify_sha_radio.isEnabled()  # D38: unlocked by destination
+    assert not window._copy_btn.isEnabled()  # nothing left to copy
     window.close()
     i18n.set_language("system")
 
 
-def test_copy_when_all_already_copied_skips_confirm(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
-    """D36 (owner): pressing «Копировать» when everything is already in the
-    destination shows NO confirmation dialog — just a clear status."""
+def test_copy_when_all_already_copied_is_noop(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """D38 (owner): «Копировать» starts at once (no dialog at all); when
+    everything is already in the destination it is a plain no-op with a
+    clear status — and it still hides legacy service files (D37)."""
     root = tmp_path / "shoot"
     root.mkdir()
     window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store, root_dir=str(root))
-    confirm_calls: list[tuple] = []
-
-    def ask(*args: object) -> bool:
-        confirm_calls.append(args)
-        return True
-
-    window._ask_confirm_copy = ask
     window._card_edit.setText(str(card))
     window._on_copy()
     _pump_worker(qapp, window._worker)
-    assert len(confirm_calls) == 1  # first copy: confirmed as before (D23)
+    assert (root / LEDGER_NAME).is_file()  # copied at once, no confirmation
     # simulate a pre-D37 destination: visible service-file names
     (root / LEDGER_NAME).replace(root / LEGACY_LEDGER_NAME)
     (root / REPORT_NAME).replace(root / LEGACY_REPORT_NAME)
 
-    confirm_calls.clear()
     window._on_copy()
     _pump_worker(qapp, window._worker)
-    assert confirm_calls == []  # D36: nothing to do → no dialog at all
     # D37: even the no-op copy hides legacy service files (dotfile names)
     assert (root / LEDGER_NAME).is_file() and (root / REPORT_NAME).is_file()
     assert not (root / LEGACY_LEDGER_NAME).exists()
     assert not (root / LEGACY_REPORT_NAME).exists()
     assert "Уже скопировано" in window._status.text()
     assert "копировать нечего" in window._status.text()
+    window.close()
+    i18n.set_language("system")
+
+
+def test_flow_stages_and_copy_pause_button(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """D38 (owner sequence): source first → destination glows/unlocks →
+    verify unlocks; while copying the primary button reads «Пауза» and
+    toggles to «Продолжить» without losing the worker."""
+    root = tmp_path / "shoot"
+    root.mkdir()
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    # stage 0: only source + settings usable
+    assert window._card_edit.isEnabled() and window._card_pick.isEnabled()
+    assert not window._create_root_btn.isEnabled()
+    assert not window._choose_root_btn.isEnabled()
+    assert not window._verify_sha_radio.isEnabled()
+    assert not window._copy_btn.isEnabled()
+
+    window._card_edit.setText(str(card))
+    window._on_scan()
+    _pump_worker(qapp, window._worker)
+    # stage 1: destination highlighted + enabled, verify still locked
+    assert window._create_root_btn.isEnabled() and window._choose_root_btn.isEnabled()
+    assert window._create_root_btn.property("flowActive")
+    assert not window._verify_sha_radio.isEnabled()
+    assert not window._copy_btn.isEnabled()  # no destination yet
+
+    window._choose_root(root)
+    _pump_worker(qapp, window._worker)
+    assert window._verify_sha_radio.isEnabled()  # «Сверка копий» unlocked (D38)
+    assert not window._create_root_btn.property("flowActive")
+    assert window._copy_btn.isEnabled()
+    assert window._copy_btn.text() == "Копировать"
+
+    window._on_copy()
+    worker = window._worker
+    assert worker is not None
+    # while «copying», the primary button pauses/resumes the same worker
+    window._busy = True
+    window._worker_was_copy = True
+    window._on_copy_action()
+    assert window._paused is True and not worker._resume_event.is_set()
+    assert window._copy_btn.text() == "Продолжить"
+    window._on_copy_action()
+    assert window._paused is False and worker._resume_event.is_set()
+    assert window._copy_btn.text() == "Пауза"
+    _pump_worker(qapp, worker)
+    assert (root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4").is_file()
     window.close()
     i18n.set_language("system")
 

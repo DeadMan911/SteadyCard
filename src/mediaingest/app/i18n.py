@@ -102,6 +102,9 @@ _en: dict[str, str] = {
     "пропущено по дате": "skipped by date",
     "копировать нечего": "nothing to copy",
     "Копировать нечего": "Nothing to copy",
+    "Готово к копированию": "Ready to copy",
+    "Пауза": "Pause",
+    "Продолжить": "Resume",
     "Имя новой папки назначения:": "New destination folder name:",
     "Создать назначение": "Create destination",
     "Не удалось создать папку назначения": "Could not create the destination folder",
@@ -121,7 +124,7 @@ _en: dict[str, str] = {
     "Файл": "File",
     "Устройство": "Device",
     "Папка": "Folder",
-    "Действие / причина": "Action / reason",
+    "Статус": "Status",
 }
 
 _mode = "system"
