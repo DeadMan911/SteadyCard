@@ -705,6 +705,16 @@ def test_second_body_same_model_gets_next_folder_across_runs(tmp_path: Path) -> 
     assert entry_b.folder == "cam2 pocket4p dlog 4K" and entry_b.action == "already-copied"
 
 
+def test_build_plan_reports_probe_progress(dji_card, tmp_path: Path) -> None:
+    """D42 (owner): build_plan reports per-file probing progress (done,
+    total, name) so the GUI bar moves during scans and destination checks."""
+    card = dji_card()
+    calls: list[tuple[int, int, str]] = []
+    build_plan(card, tmp_path / "root", probe_progress=lambda d, t, n: calls.append((d, t, n)))
+    assert calls and calls[-1][0] == calls[-1][1] == len(calls)
+    assert all(d == i + 1 for i, (d, _t, _n) in enumerate(calls))
+
+
 def test_ledger_records_body_serial(tmp_path: Path) -> None:
     """D41: copied records carry the body serial for cross-run numbering."""
     root = tmp_path / "root"

@@ -104,6 +104,7 @@ def build_plan(
     enabled_families: frozenset[str] | None = None,
     date_filter: str | None = None,
     proxy_mode: str = "off",
+    probe_progress: Callable[[int, int, str], None] | None = None,
 ) -> CopyPlan:
     """Group a card into contract folders; resolve collisions when root given.
 
@@ -132,7 +133,13 @@ def build_plan(
         for p in card.rglob("*")
         if p.is_file() and not p.name.startswith("._") and p.suffix.lower() in MEDIA_SUFFIXES
     )
-    probed: list[ProbeResult] = [probe_file(p, enabled_families=enabled_families) for p in files]
+    # D42 (owner): probing is the long pole of scan / destination re-plan —
+    # report it file by file so the GUI bar moves instead of looking idle.
+    probed: list[ProbeResult] = []
+    for index, path in enumerate(files):
+        probed.append(probe_file(path, enabled_families=enabled_families))
+        if probe_progress is not None:
+            probe_progress(index + 1, len(files), path.name)
     probed = _inherit_audio_identity(probed)
     profiles = [r.profile for r in probed]
     ledger = _load_ledger(root) if root is not None else {}

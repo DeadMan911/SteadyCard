@@ -592,8 +592,25 @@ def test_finished_file_status_flips_during_copy(qapp, card: Path, store) -> None
     assert rows >= 2
     assert window._table.item(0, 3).text().startswith("Готово к копированию")
     window._todo_rows = list(range(rows))
+    window._copy_phase = True  # D42: flip only in the copy phase, not probing
     window._on_progress(1, rows, "first")
     assert window._table.item(0, 3).text() == "Уже скопировано"
     assert window._table.item(1, 3).text().startswith("Готово к копированию")  # not finished yet
+    window.close()
+    i18n.set_language("system")
+
+
+def test_scan_progress_moves_bar_without_flipping_status(qapp, card: Path, store) -> None:  # noqa: ANN001
+    """D42 (owner): probing progress (after source pick / destination pick)
+    moves the bar — but must never flip Status cells like a finished copy."""
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window._card_edit.setText(str(card))
+    window._on_scan()
+    _pump_worker(qapp, window._worker)
+    assert window._copy_phase is False
+    window._todo_rows = list(range(window._table.rowCount()))
+    window._on_progress(1, 2, "probing")  # probing-phase signal, as the worker sends
+    assert window._progress.value() == 500  # bar moved: 1 of 2 probed
+    assert window._table.item(0, 3).text().startswith("Готово к копированию")  # not flipped
     window.close()
     i18n.set_language("system")

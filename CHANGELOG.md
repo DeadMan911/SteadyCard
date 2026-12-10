@@ -190,6 +190,16 @@ versions match GitHub releases (tags). Every release updates this file.
   before), and folder numbering persists across runs into one destination:
   first body `cam1 …`, second body of the model `cam2 …`, each body keeping
   its folder on later runs.
+- **RU:** полоса прогресса теперь работает и при считывании (D42, владелец):
+  после выбора источника она показывает, сколько файлов карты уже считано
+  для плана, а после выбора назначения — сколько файлов перепроверено по
+  уже имеющимся данным; раньше в эти моменты было непонятно, чем занято
+  приложение. Во время самого копирования полоса по-прежнему идёт по байтам.
+- **EN:** the progress bar now also works while reading (D42, owner): after
+  picking a source it shows how many card files have been read for the
+  plan, and after picking a destination how many files have been checked
+  against what is already there; before, it was unclear what the app was
+  doing during those steps. While copying, the bar still follows bytes.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

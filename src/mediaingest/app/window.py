@@ -282,12 +282,15 @@ class WorkerThread(QThread):
     def run(self) -> None:
         try:
             self.stage.emit(i18n.t("Сканирование…"))
+            # D42 (owner): probing progress drives the bar during scan and
+            # during the destination re-plan too (not only while copying).
             plan = build_plan(
                 self._card,
                 self._root,
                 enabled_families=self._families,
                 date_filter=self._date_filter,
                 proxy_mode=self._proxy_mode,
+                probe_progress=lambda done, total, name: self.progressed.emit(done, total, name),
             )
             self.plan_built.emit(plan)  # D33: table fills before confirm/copy
             if not self._run_copy or self._root is None:
@@ -396,6 +399,7 @@ class MainWindow(QMainWindow):
         self._todo_rows: list[int] = []  # D33: todo index -> plan table row
         self._copy_row = -1  # D33: table row currently filling
         self._byte_progress_seen = False
+        self._copy_phase = False  # D42: True once this run's plan is being copied
         # D33: intercept Cmd+Q / Quit so the donation offer can appear before
         # the app actually exits (a plain closeEvent never fires there).
         app_instance = QApplication.instance()
@@ -1063,6 +1067,7 @@ class MainWindow(QMainWindow):
             self._table.setRowCount(0)
             self._plan_caption.setText(i18n.t("План не построен"))
         self._byte_progress_seen = False
+        self._copy_phase = False  # D42: probing progress must not flip Status cells
         self._copy_row = -1
         self._worker = WorkerThread(
             card,
@@ -1098,6 +1103,7 @@ class MainWindow(QMainWindow):
         self._fill_table(plan)
         row_by_id = {id(entry): row for row, entry in enumerate(plan.entries)}
         self._todo_rows = [row_by_id[id(entry)] for entry in plan.copy_entries()]
+        self._copy_phase = self._worker_was_copy  # D42: copying starts after this
 
     def _on_progress(self, done: int, total: int, _name: str) -> None:
         # D33 (owner): no counters in the status line.  The bar fills by
@@ -1108,8 +1114,10 @@ class MainWindow(QMainWindow):
         # D40 (owner): a file the worker reports complete flips its Status
         # cell to «Уже скопировано» right away — not only when the whole
         # run ends (_refresh_plan_after_copy stays the final word).
+        # D42: probing progress shares this signal — the flip is copy-phase
+        # only, or a scan would mark rows of a stale table as copied.
         idx = done - 1  # worker reports done = 1-based count of finished files
-        if 0 <= idx < len(self._todo_rows):
+        if self._copy_phase and 0 <= idx < len(self._todo_rows):
             row = self._todo_rows[idx]
             item = self._table.item(row, 3)
             if item is not None and not item.text().startswith(i18n.t("Уже скопировано")):
@@ -1237,6 +1245,7 @@ class MainWindow(QMainWindow):
         # D25: the bar stays visible; disabled (inactive) when idle.
         if not busy:
             self._paused = False
+            self._copy_phase = False  # D42
             self._progress.setRange(0, 1000)  # D33: permille scale
             self._progress.setValue(0)
             self._row_delegate.clear()
