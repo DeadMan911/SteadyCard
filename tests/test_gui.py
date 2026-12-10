@@ -8,11 +8,18 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QRect, QSettings
 
 from mediaingest.app import i18n
 from mediaingest.app.settings import GuiSettings
-from mediaingest.app.window import TABLE_HEADERS, UI_STRINGS, MainWindow, default_root_name
+from mediaingest.app.window import (
+    TABLE_HEADERS,
+    UI_STRINGS,
+    MainWindow,
+    _RowProgressDelegate,
+    default_root_name,
+)
+from mediaingest.copyplan import build_plan, execute_copy
 
 from .conftest import make_dji_mp4_bytes, make_wav_bytes
 
@@ -214,7 +221,7 @@ def test_about_dialog_shows_version_and_links(qapp, store) -> None:  # noqa: ANN
 def test_copy_flow_end_to_end(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
     root = tmp_path / "shoot"
     root.mkdir()
-    settings = GuiSettings()
+    settings = GuiSettings(language="ru", watch_enabled=False)
     window = MainWindow(settings, store=store, root_dir=str(root))
     window._ask_confirm_copy = lambda *a: True  # noqa: ARG005 - patched dialog answer
     window._card_edit.setText(str(card))
@@ -226,23 +233,25 @@ def test_copy_flow_end_to_end(qapp, card: Path, tmp_path: Path, store) -> None: 
     assert dest.is_file()
     assert (root / "_mediaingest_ledger.json").is_file()
     assert (root / "_mediaingest_report.txt").is_file()
-    # after copy the table shows the honest already-copied state
+    # after copy the table shows the honest already-copied state (D36: RU words)
     statuses = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
-    assert sum(1 for s in statuses if s.startswith("already-copied")) == 3
+    assert sum(1 for s in statuses if s.startswith("Уже скопировано")) == 3
     window.close()
+    i18n.set_language("system")
 
 
 def test_audio_date_filter_via_ui(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
-    window = MainWindow(GuiSettings(), store=store)
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
     window._card_edit.setText(str(card))
     window._date_edit.setText("2026-12-10")
     window._on_scan()
     window._worker.wait(10000)
     qapp.processEvents()
     actions = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
-    assert any(a.startswith("skip (") for a in actions)
-    assert any(a == "copy" for a in actions)
+    assert any(a.startswith("Пропустить (") for a in actions)  # D36: localized action
+    assert any(a == "Копировать" for a in actions)
     window.close()
+    i18n.set_language("system")
 
 
 @pytest.fixture(scope="module")
@@ -416,5 +425,104 @@ def test_screenshot(themed_app, card: Path, tmp_path: Path, store) -> None:  # n
     out = out_dir / "m2_window.png"
     assert window.grab().save(str(out))
     assert out.is_file() and out.stat().st_size > 0
+    window.close()
+    i18n.set_language("system")
+
+
+def test_scan_without_card_asks_for_card(qapp, store) -> None:  # noqa: ANN001
+    """D36: a missing card says «choose a card», not «choose a destination»."""
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window._card_edit.setText("")
+    window._on_scan()
+    assert window._status.text() == "Сначала выберите карту"
+    window.close()
+    i18n.set_language("system")
+
+
+def test_choose_root_refreshes_plan_to_already_copied(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """D36 (owner): after choosing a destination the plan must visibly flip
+    to «already copied» for files a previous session put there — no stale
+    destination-blind table, and scanning never pops the copy confirm."""
+    root = tmp_path / "shoot"
+    root.mkdir()
+    execute_copy(build_plan(card, root))  # «previous session» already copied
+    confirm_calls: list[tuple] = []
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window._ask_confirm_copy = lambda *a: confirm_calls.append(a) or False  # noqa: ARG005
+    window._card_edit.setText(str(card))
+    window._on_scan()  # no destination yet: honest «to copy» everywhere
+    _pump_worker(qapp, window._worker)
+    actions = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
+    assert actions and all(a.startswith("Копировать") for a in actions)
+
+    window._choose_root(root)  # D36: auto re-plan against the new ledger
+    assert window._worker is not None
+    _pump_worker(qapp, window._worker)
+    actions = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
+    assert all(a == "Уже скопировано" for a in actions)
+    assert "уже скопировано: 3" in window._status.text()
+    assert confirm_calls == []  # scanning never asks to copy
+    window.close()
+    i18n.set_language("system")
+
+
+def test_copy_when_all_already_copied_skips_confirm(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """D36 (owner): pressing «Копировать» when everything is already in the
+    destination shows NO confirmation dialog — just a clear status."""
+    root = tmp_path / "shoot"
+    root.mkdir()
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store, root_dir=str(root))
+    confirm_calls: list[tuple] = []
+
+    def ask(*args: object) -> bool:
+        confirm_calls.append(args)
+        return True
+
+    window._ask_confirm_copy = ask
+    window._card_edit.setText(str(card))
+    window._on_copy()
+    _pump_worker(qapp, window._worker)
+    assert len(confirm_calls) == 1  # first copy: confirmed as before (D23)
+
+    confirm_calls.clear()
+    window._on_copy()
+    _pump_worker(qapp, window._worker)
+    assert confirm_calls == []  # D36: nothing to do → no dialog at all
+    assert "Уже скопировано" in window._status.text()
+    assert "копировать нечего" in window._status.text()
+    window.close()
+    i18n.set_language("system")
+
+
+def test_row_fill_geometry_and_repaint(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """D36 (owner): the per-file fill spans the whole row continuously
+    (content coordinates, scroll-aware) and progress repaints every
+    column — not just column 0 until a resize forces a repaint."""
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window._card_edit.setText(str(card))
+    window._on_scan()
+    _pump_worker(qapp, window._worker)
+    table = window._table
+    for col, width in enumerate((100, 120, 140, 160)):  # total content = 520
+        table.setColumnWidth(col, width)
+    hbar = table.horizontalScrollBar()
+    hbar.setRange(0, 10000)
+    hbar.setValue(0)
+    col2 = QRect(220, 0, 140, 20)  # content-x of column 2 = 100+120
+    seg = _RowProgressDelegate._fill_segment(table, col2, 0.5)
+    assert (seg.x(), seg.width()) == (220, 40)  # 260 of 520 filled → 40 into col2
+    assert _RowProgressDelegate._fill_segment(table, col2, 0.75).width() == 140
+    assert _RowProgressDelegate._fill_segment(table, col2, 0.25).isEmpty()
+    # scrolled by 150: same content window must give the same fill width
+    hbar.setValue(150)
+    seg = _RowProgressDelegate._fill_segment(table, QRect(70, 0, 140, 20), 0.5)
+    assert (seg.x(), seg.width()) == (70, 40)
+    hbar.setValue(0)
+
+    captured: list[tuple[int, int]] = []
+    table.update = lambda index: captured.append((index.row(), index.column()))  # type: ignore[method-assign]
+    window._todo_rows = [1]
+    window._on_progress_bytes(10, 100, "F.MP4", 25, 100, 0)
+    assert sorted(captured) == [(1, 0), (1, 1), (1, 2), (1, 3)]  # whole row repaints
     window.close()
     i18n.set_language("system")

@@ -119,6 +119,21 @@ versions match GitHub releases (tags). Every release updates this file.
   power loss is re-copied, not skipped forever); data and ledger are
   fsynced before commit; leftover old destination wording removed from
   the report and CLI; documentation updated.
+- **RU:** последовательность скана/копирования и заливка строк (D36, по
+  замечаниям владельца): выбор назначения (и выбор карты) сразу
+  перестраивает план по журналу назначения — файлы, уже лежащие там,
+  видны как «Уже скопировано» до нажатия «Копировать»; само «Сканировать»
+  теперь тоже сверяется с назначением; если копировать нечего,
+  подтверждение не появляется — статус честно говорит «копировать
+  нечего»; действия в таблице на русском/английском; заливка текущего
+  файла идёт непрерывно по всей строке и обновляется без ресайза окна.
+- **EN:** scan/copy sequence and row fill (D36, owner feedback): choosing
+  a destination (or a card) now re-plans against the destination ledger
+  immediately — files already there show as “Already copied” before
+  pressing Copy; Scan itself is destination-aware too; when there is
+  nothing to copy, no confirmation dialog appears — the status plainly
+  says so; table actions are localized; the current file's row fills
+  continuously across the whole row and updates without resizing.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

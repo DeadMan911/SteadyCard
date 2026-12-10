@@ -21,7 +21,7 @@ from datetime import date
 from pathlib import Path
 from typing import cast
 
-from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, QRect, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QBrush, QCloseEvent, QColor, QDesktopServices, QPainter
 from PySide6.QtWidgets import (
     QApplication,
@@ -127,6 +127,12 @@ UI_STRINGS: tuple[str, ...] = (
     "Копирование…",
     "Копирование остановлено",
     "Сначала выберите назначение",
+    "Сначала выберите карту",
+    "Уже скопировано",
+    "уже скопировано",
+    "пропущено по дате",
+    "копировать нечего",
+    "Копировать нечего",
     "Имя новой папки назначения:",
     "Создать назначение",
     "Не удалось создать папку назначения",
@@ -163,6 +169,26 @@ class _RowProgressDelegate(QStyledItemDelegate):
     def clear(self) -> None:
         self._fractions.clear()
 
+    @staticmethod
+    def _fill_segment(view: QTableWidget, rect: QRect, fraction: float) -> QRect:
+        """Cell part inside the row-wide filled span (D36).
+
+        The span is measured in CONTENT coordinates (sum of column widths
+        from the row's left edge), then shifted by the horizontal scroll
+        offset into viewport coordinates.  Measuring from the viewport
+        width instead (the old code) broke whenever the content was wider
+        than the viewport or the window was resized — the fill only looked
+        right after a resize repaint.
+        """
+        hbar = view.horizontalScrollBar()
+        scroll_x = hbar.value() if hbar is not None else 0
+        total_width = sum(view.columnWidth(col) for col in range(view.columnCount()))
+        if total_width <= 0:
+            return QRect()
+        filled_end_view = int(total_width * fraction) - scroll_x
+        band = QRect(-scroll_x, rect.y(), filled_end_view + scroll_x, rect.height())
+        return rect.intersected(band)
+
     def paint(
         self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex
     ) -> None:
@@ -177,9 +203,7 @@ class _RowProgressDelegate(QStyledItemDelegate):
             view = self.parent()
             segment = rect
             if isinstance(view, QTableWidget):
-                viewport_rect = view.viewport().rect()
-                filled_end = viewport_rect.x() + int(viewport_rect.width() * fraction)
-                segment = rect.intersected(rect.adjusted(0, 0, filled_end - rect.x() - rect.width(), 0))
+                segment = self._fill_segment(view, rect, fraction)
             else:
                 segment = rect.adjusted(0, 0, -int(rect.width() * (1.0 - fraction)), 0)
             if not segment.isEmpty():
@@ -218,6 +242,7 @@ class WorkerThread(QThread):
         date_filter: str | None,
         proxy_mode: str = "off",
         verify: bool = False,
+        run_copy: bool = False,
     ) -> None:
         super().__init__()
         self._card = card
@@ -226,6 +251,10 @@ class WorkerThread(QThread):
         self._date_filter = date_filter
         self._proxy_mode = proxy_mode
         self._verify = verify
+        # D36: scan and copy are explicit modes — a scan WITH a destination
+        # must report already-copied honestly without ever copying (the old
+        # root=None-means-scan convention made scans destination-blind).
+        self._run_copy = run_copy
         self._stop = False
         self._confirm_event = threading.Event()
         self._confirm_ok = False
@@ -249,12 +278,18 @@ class WorkerThread(QThread):
                 proxy_mode=self._proxy_mode,
             )
             self.plan_built.emit(plan)  # D33: table fills before confirm/copy
-            if self._root is None:
+            if not self._run_copy or self._root is None:
+                self.done_ok.emit(plan)
+                return
+            todo = plan.copy_entries()
+            total = len(todo)
+            if total == 0:
+                # D36 (owner): everything is already in the destination (or
+                # skipped) — no confirmation dialog for a no-op copy; the
+                # GUI reports the plan status instead.
                 self.done_ok.emit(plan)
                 return
             self.stage.emit(i18n.t("Копирование…"))
-            todo = plan.copy_entries()
-            total = len(todo)
             # D23: one-time confirmation before any bytes move (replaces the
             # persistent copy master switch); GUI thread answers via signal.
             self.confirm_requested.emit(
@@ -339,6 +374,7 @@ class MainWindow(QMainWindow):
         self._root_locked = False
         self._plan: CopyPlan | None = None
         self._worker: WorkerThread | None = None
+        self._worker_was_copy = False  # D36: distinguishes copy-noop status
         self._watcher: WatcherThread | None = None
         self._retiring_watchers: list[WatcherThread] = []  # stopped, still finishing
         self._dialog: CardDialog | None = None
@@ -773,11 +809,27 @@ class MainWindow(QMainWindow):
         self._save_settings()
         if self._dialog is not None:
             self._dialog.set_copy_enabled(True)
+        # D36 (owner): choosing a destination re-plans against its ledger
+        # right away — statuses flip to «already copied» visibly, instead
+        # of the table keeping the stale destination-blind plan.
+        self._maybe_refresh_plan()
 
     def _on_pick_card(self) -> None:
         chosen = QFileDialog.getExistingDirectory(self, i18n.t("Выбрать…"))
         if chosen:
             self._card_edit.setText(chosen)
+            # D36: mirror of _choose_root — picking a card builds the plan
+            # immediately (destination-aware), whatever was chosen first.
+            self._maybe_refresh_plan()
+
+    def _maybe_refresh_plan(self) -> None:
+        """Re-plan in the background when card/destination just changed."""
+        if self._worker is not None and self._worker.isRunning():
+            return
+        card = self._current_card()
+        if card is None:
+            return
+        self._start_worker(card, self._root, run_copy=False)
 
     def _on_copy_proxy_toggled(self, checked: bool) -> None:
         self._settings.copy_proxy = checked
@@ -948,9 +1000,11 @@ class MainWindow(QMainWindow):
     def _on_scan(self) -> None:
         card = self._current_card()
         if card is None:
-            self._status.setText(i18n.t("Сначала выберите назначение"))
+            self._status.setText(i18n.t("Сначала выберите карту"))
             return
-        self._start_worker(card, None)
+        # D36: scan is destination-aware — with a root chosen, the ledger
+        # marks already-copied files honestly (was: always root=None).
+        self._start_worker(card, self._root, run_copy=False)
 
     def _on_copy(self) -> None:
         if self._root is None:
@@ -958,11 +1012,14 @@ class MainWindow(QMainWindow):
             return
         card = self._current_card()
         if card is None:
-            self._status.setText(i18n.t("Сначала выберите назначение"))
+            self._status.setText(i18n.t("Сначала выберите карту"))
             return
-        self._start_worker(card, self._root)
+        self._start_worker(card, self._root, run_copy=True)
 
-    def _start_worker(self, card: Path, root: Path | None) -> None:
+    def _start_worker(self, card: Path, root: Path | None, *, run_copy: bool = False) -> None:
+        if self._worker is not None and self._worker.isRunning():
+            return  # D36: one worker at a time (auto-refresh races)
+        self._worker_was_copy = run_copy
         self._set_busy(True)
         # D33 (owner): the plan must NOT vanish while copying.  Keep the
         # table when the same card is re-run; clear it only for a different
@@ -982,6 +1039,7 @@ class MainWindow(QMainWindow):
             self._date_filter(),
             self._proxy_mode(),
             verify=self._settings.verify_hashes,
+            run_copy=run_copy,
         )
         self._worker.stage.connect(self._status.setText)
         self._worker.plan_built.connect(self._on_plan_built)
@@ -1051,11 +1109,17 @@ class MainWindow(QMainWindow):
             self._update_row(row)
 
     def _update_row(self, row: int) -> None:
+        # D36: repaint EVERY cell of the row — updating only column 0 (the
+        # old code) left the rest of the fill invisible until a resize
+        # forced a full repaint (owner screenshot).
         model = self._table.model()
         if model is not None and 0 <= row < model.rowCount():
-            self._table.update(model.index(row, 0))
+            for col in range(self._table.columnCount()):
+                self._table.update(model.index(row, col))
 
     def _on_worker_ok(self, result: object) -> None:
+        was_copy = self._worker_was_copy  # D36: copy-noop vs plain scan
+        self._worker_was_copy = False
         if isinstance(result, CopyPlan):
             self._plan = result
             self._fill_table(result)
@@ -1070,13 +1134,26 @@ class MainWindow(QMainWindow):
             if not result.entries:
                 self._status.setText(i18n.t("Файлы не найдены"))
                 return
-            total = sum(e.size for e in result.copy_entries())
+            todo = result.copy_entries()
             skipped = sum(1 for e in result.entries if e.action == "skip-date")
             before = sum(1 for e in result.entries if e.action == "already-copied")
+            if was_copy and not todo:
+                # D36 (owner): «Копировать» pressed with nothing to do —
+                # no confirmation was shown; say so plainly.
+                if before:
+                    self._status.setText(
+                        f"{i18n.t('Уже скопировано')}: {before} {i18n.files_word(before)} · "
+                        f"{i18n.t('копировать нечего')}"
+                    )
+                else:
+                    self._status.setText(i18n.t("Копировать нечего"))
+                return
+            total = sum(e.size for e in todo)
             self._status.setText(
                 f"{len(result.entries)} {i18n.files_word(len(result.entries))} · "
                 f"{len(self._deduped_folders(result))} {i18n.t('Папка(и)')} · "
-                f"{total} B · already-copied {before} · skip-date {skipped}"
+                f"{total} B · {i18n.t('уже скопировано')}: {before} · "
+                f"{i18n.t('пропущено по дате')}: {skipped}"
             )
             return
         summary = result
@@ -1164,18 +1241,25 @@ class MainWindow(QMainWindow):
             self._table.setItem(row, 0, QTableWidgetItem(entry.source.name))
             self._table.setItem(row, 1, QTableWidgetItem(entry.device_label))
             self._table.setItem(row, 2, QTableWidgetItem(entry.folder))
+            # D36 (owner): action words are localized — the raw English
+            # tokens (copy/already-copied) read as noise in the RU UI and
+            # hid whether a file was already copied.
             if entry.action == "copy":
-                action = "copy"
+                action = i18n.t("Копировать")
             elif entry.action == "already-copied":
-                action = "already-copied"
+                action = i18n.t("Уже скопировано")
             else:
-                action = f"skip ({entry.reason})"
+                action = f"{i18n.t('Пропустить')} ({i18n.t_reason(entry.reason or '')})"
             if entry.is_sidecar:
                 action += " · XML"
             if entry.is_proxy:
                 action += i18n.t(" · прокси")
-            for facet, reason in sorted(entry.unknown_reasons.items()):
-                action += f" · {facet}: {i18n.t_reason(reason)}"
+            # D36: unknown-facet suffixes explain a «to copy» row's honest
+            # unknown folder; on an «already copied» row they only blur the
+            # status the owner scans for — keep that row one clear word.
+            if entry.action == "copy":
+                for facet, reason in sorted(entry.unknown_reasons.items()):
+                    action += f" · {facet}: {i18n.t_reason(reason)}"
             item = QTableWidgetItem(action)
             item.setForeground(QBrush(QColor(TEXT_FAINT)))
             self._table.setItem(row, 3, item)

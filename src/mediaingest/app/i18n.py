@@ -96,6 +96,12 @@ _en: dict[str, str] = {
     "Копирование…": "Copying…",
     "Копирование остановлено": "Copy stopped",
     "Сначала выберите назначение": "Choose a destination first",
+    "Сначала выберите карту": "Choose a card first",
+    "Уже скопировано": "Already copied",
+    "уже скопировано": "already copied",
+    "пропущено по дате": "skipped by date",
+    "копировать нечего": "nothing to copy",
+    "Копировать нечего": "Nothing to copy",
     "Имя новой папки назначения:": "New destination folder name:",
     "Создать назначение": "Create destination",
     "Не удалось создать папку назначения": "Could not create the destination folder",
@@ -189,6 +195,14 @@ def files_word(n: int) -> str:
 # Classifier reasons are canonical RU data strings; the dialog translates
 # the known phrases for display only (the plan/report keep the canonical RU).
 _REASON_EN: list[tuple[str, str]] = [
+    (
+        "дата записи не читается — пропущен по фильтру даты",
+        "record date unreadable — skipped by the date filter",
+    ),
+    ("перенос прокси выключен в опциях", "proxy transfer is off in options"),
+    ("оригинал для прокси не найден на карте", "master clip for the proxy not found on the card"),
+    ("уже скопирован (ledger)", "already copied (ledger)"),
+    ("дата записи", "record date"),
     ("карточные каталоги:", "card folders:"),
     ("файловая система", "file system"),
     ("съёмный внешний том", "removable external volume"),
