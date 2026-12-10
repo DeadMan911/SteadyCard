@@ -230,6 +230,41 @@ def test_verification_ok_goes_to_ledger(dji_card, tmp_path: Path) -> None:
     assert all(rec.get("verified") == "size" for rec in ledger["entries"].values())
 
 
+def test_verify_sha256_ok_and_recorded(dji_card, tmp_path: Path) -> None:
+    """M4 --verify: hashes recorded in ledger, report names sha256."""
+    card = dji_card()
+    root = tmp_path / "root"
+    summary = execute_copy(build_plan(card, root), verify=True)
+    assert summary.ok
+    assert summary.sha256_checked == len(summary.copied) == 3
+    ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
+    for rec in ledger["entries"].values():
+        assert rec.get("verified") == "sha256"
+        assert len(rec.get("sha256", "")) == 64
+    report = (root / copyplan.REPORT_NAME).read_text(encoding="utf-8")
+    assert "sha256" in report
+
+
+def test_verify_sha256_mismatch_deletes_copy(
+    dji_card, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M4 --verify: a hash mismatch deletes the copy and skips the ledger."""
+    card = dji_card()
+    root = tmp_path / "root"
+    real = copyplan._file_sha256
+
+    def lying(path: Path) -> str:
+        return "0" * 64 if path.parent == root or root in path.parents else real(path)
+
+    monkeypatch.setattr(copyplan, "_file_sha256", lying)
+    summary = execute_copy(build_plan(card, root), verify=True)
+    assert not summary.ok
+    assert len(summary.failed) == 3
+    assert summary.copied == []
+    assert not list(root.rglob("*.MP4"))
+    assert not list(root.rglob("*.WAV"))
+
+
 def test_copy_cancel_between_files(dji_card, tmp_path: Path) -> None:
     """GUI cancel: stop between files, ledger stays honest, nothing torn."""
     card = dji_card()

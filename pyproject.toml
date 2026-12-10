@@ -12,7 +12,7 @@ dependencies = []
 # floor inherited from sibling projects: macOS 15+, Apple Silicon only —
 # see docs/ARCHITECTURE.md.
 gui = ["PySide6>=6.12,<6.13"]
-dev = ["pytest>=8.0", "ruff>=0.17", "mypy>=1.11"]
+dev = ["pytest>=8.0", "ruff>=0.17", "mypy>=1.11", "pyinstaller>=6.0"]
 
 [project.scripts]
 mediaingest = "mediaingest.cli:main"

@@ -53,6 +53,18 @@ def test_copy_to_root_and_rerun(card: Path, tmp_path: Path, capsys: pytest.Captu
     assert "Копировать нечего" in out2
 
 
+def test_copy_verify_flag(card: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """M4: --verify flows into the copy and the ledger records sha256."""
+    import json
+
+    root = tmp_path / "shoot"
+    assert main(["copy", str(card), "--root", str(root), "--yes", "--verify"]) == 0
+    out = capsys.readouterr().out
+    assert "sha256" in out
+    ledger = json.loads((root / "_mediaingest_ledger.json").read_text(encoding="utf-8"))
+    assert all(rec.get("verified") == "sha256" for rec in ledger["entries"].values())
+
+
 def test_copy_without_root_is_plan_only(
     card: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

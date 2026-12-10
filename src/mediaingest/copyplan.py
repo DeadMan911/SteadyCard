@@ -14,6 +14,7 @@ Flow per the safety contract (``docs/ARCHITECTURE.md`` §6):
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import shutil
 from collections.abc import Callable
@@ -379,27 +380,37 @@ class CopySummary:
     copied: list[PlanEntry] = field(default_factory=list)
     failed: list[tuple[PlanEntry, str]] = field(default_factory=list)
     cancelled: bool = False  # stopped between files by the operator
+    sha256_checked: int = 0  # entries whose copy hash matched the source (verify mode)
 
     @property
     def ok(self) -> bool:
         return not self.failed
 
 
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def execute_copy(
     plan: CopyPlan,
     *,
+    verify: bool = False,
     progress: Callable[[PlanEntry], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
 ) -> CopySummary:
     """Copy planned files into the plan root; update ledger and write report.
 
     Every copy is verified right after it lands: the destination size is
-    compared against the source (fast, byte-exact content checks stay behind
-    ``--verify``/sha256 in M4, see ARCHITECTURE §8 Q3).  A mismatched copy is
-    deleted, kept out of the ledger and reported as failed — the next run
-    re-copies it, originals are never touched either way.  ``should_stop``
-    is polled between files (GUI cancel): already-copied work stays honest
-    in the ledger.
+    compared against the source; with ``verify=True`` (M4 ``--verify``) the
+    sha256 of source and copy must also match, and the digest is recorded in
+    the ledger.  A mismatched copy is deleted, kept out of the ledger and
+    reported as failed — the next run re-copies it, originals are never
+    touched either way.  ``should_stop`` is polled between files (GUI
+    cancel): already-copied work stays honest in the ledger.
     """
     if plan.root is None:
         raise CopyError("корень не задан: копирование требует --root")
@@ -434,14 +445,31 @@ def execute_copy(
                 (entry, f"размер копии {actual} байт ≠ исходнику {expected} байт — копия удалена")
             )
             continue
+        digest = ""
+        if verify:
+            try:
+                digest = _file_sha256(entry.source)
+                hash_ok = digest == _file_sha256(entry.dest)
+            except OSError as exc:
+                entry.dest.unlink(missing_ok=True)
+                summary.failed.append((entry, f"sha256 не вычислен: {exc} — копия удалена"))
+                continue
+            if not hash_ok:
+                entry.dest.unlink(missing_ok=True)
+                summary.failed.append((entry, "sha256 копии не совпадает с исходником — копия удалена"))
+                continue
+            summary.sha256_checked += 1
         rel = entry.dest.relative_to(root).as_posix()
-        ledger[rel] = {
+        record: dict[str, object] = {
             "relpath": entry.source.relative_to(plan.card).as_posix(),
             "source": str(entry.source),
             "target": rel,
             "size": entry.size,
-            "verified": "size",
+            "verified": "sha256" if verify else "size",
         }
+        if verify:
+            record["sha256"] = digest
+        ledger[rel] = record
         _write_ledger(root, ledger)
         summary.copied.append(entry)
         if progress is not None:
@@ -536,6 +564,11 @@ def _write_report(plan: CopyPlan, summary: CopySummary) -> None:
     if plan.root is None:
         return
     copied = summary.copied
+    check_line = (
+        f"Проверка размеров и sha256 копий: OK {len(copied)}, ошибок {len(summary.failed)}"
+        if summary.sha256_checked
+        else f"Проверка размеров копий: OK {len(copied)}, ошибок {len(summary.failed)}"
+    )
     lines: list[str] = [
         "SteadyCard — отчёт о копировании",
         f"Дата: {datetime.now().isoformat(timespec='seconds')}",
@@ -545,7 +578,7 @@ def _write_report(plan: CopyPlan, summary: CopySummary) -> None:
         f"{len([e for e in plan.entries if e.action == 'already-copied'])}, "
         f"не скопировано по дате: {len([e for e in plan.entries if e.action == 'skip-date'])}, "
         f"прокси не перенесены: {len([e for e in plan.entries if e.action == 'skip-proxy'])}",
-        f"Проверка размеров копий: OK {len(copied)}, ошибок {len(summary.failed)}",
+        check_line,
         "",
     ]
     for folder in plan.folders:

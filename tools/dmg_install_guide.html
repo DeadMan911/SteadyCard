@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>SteadyCard {version} — установка / install</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; max-width: 640px; margin: 2em auto; padding: 0 1em; color: #1d1d1f; line-height: 1.5; }
+  h1 { font-size: 1.4em; } h2 { font-size: 1.1em; margin-top: 1.6em; }
+  code { background: #f2f2f4; padding: 0.1em 0.35em; border-radius: 4px; }
+  .note { background: #fff8e5; border: 1px solid #f0dfa0; border-radius: 8px; padding: 0.6em 0.9em; }
+</style>
+</head>
+<body>
+<h1>SteadyCard {version}</h1>
+
+<h2>Установка (RU)</h2>
+<ol>
+  <li>Перетащите <code>SteadyCard.app</code> в папку <code>Applications</code> (ярлык рядом).</li>
+  <li>Приложение не нотаризовано (beta, ad-hoc подпись): при первом запуске
+      macOS может сказать «невозможно открыть». Правый клик по приложению →
+      «Открыть» → «Открыть» — и всё заработает.</li>
+  <li>Требуется macOS 15+ на Apple Silicon. Python и Homebrew не нужны.</li>
+</ol>
+<p>SteadyCard выгружает карты памяти в дерево папок по метаданным файлов
+(камера, gamma, класс разрешения, звук) и копирует файлы туда. Оригиналы на
+карте не изменяются. Копирование выключено, пока вы не включите мастер
+«Копировать» в окне приложения.</p>
+
+<h2>Install (EN)</h2>
+<ol>
+  <li>Drag <code>SteadyCard.app</code> into <code>Applications</code> (shortcut next to it).</li>
+  <li>The app is not notarized (beta, ad-hoc signature): on first launch macOS
+      may refuse to open it. Right-click the app → “Open” → “Open” — that's it.</li>
+  <li>Requires macOS 15+ on Apple Silicon. No Python or Homebrew needed.</li>
+</ol>
+<p>SteadyCard unloads memory cards into a folder tree derived from each
+file's own metadata (camera, gamma, resolution class, audio layout) and
+copies the files there. Originals on the card are never modified. Copying
+stays off until you enable the “Copy” master switch in the app window.</p>
+
+<div class="note">
+  <b>RU:</b> если macOS всё равно блокирует запуск — откройте «Терминал» и выполните
+  <code>xattr -dr com.apple.quarantine /Applications/SteadyCard.app</code>.<br>
+  <b>EN:</b> if macOS still blocks launch, open Terminal and run
+  <code>xattr -dr com.apple.quarantine /Applications/SteadyCard.app</code>.
+</div>
+
+<p>Поддержка / Support: <a href="https://steadytakes.payform.ru">steadytakes.payform.ru</a> ·
+SteadyTakes@yandex.com</p>
+</body>
+</html>

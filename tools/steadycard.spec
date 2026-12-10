@@ -1,0 +1,115 @@
+# -*- mode: python -*-
+# PyInstaller spec for SteadyCard (macOS .app, onedir).
+#
+# Build (from repo root):
+#   .venv/bin/python -m PyInstaller tools/steadycard.spec --clean --noconfirm
+# Output:
+#   dist/SteadyCard.app
+#
+# The bundle is ad-hoc signed (codesign_identity=None). upx stays off: UPX on
+# Apple Silicon can corrupt arm64 binaries, and size is not a concern here.
+
+from __future__ import annotations
+
+import os
+import re
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(SPEC)))
+_VERSION = re.search(
+    r"__version__\s*=\s*[\"'](.+?)[\"']", open(f"{_ROOT}/src/mediaingest/app/version.py").read()
+).group(1)
+
+a = Analysis(
+    ["steadycard_app.py"],
+    pathex=["../src"],
+    binaries=[],
+    datas=[("../src/mediaingest/resources/AppIcon.icns", "resources")],
+    hiddenimports=[
+        "PySide6.QtCore",
+        "PySide6.QtGui",
+        "PySide6.QtWidgets",
+        "mediaingest",
+        "mediaingest.app",
+        "mediaingest.app.main",
+        "mediaingest.app.window",
+        "mediaingest.app.theme",
+        "mediaingest.app.settings",
+        "mediaingest.app.i18n",
+        "mediaingest.app.version",
+        "mediaingest.app.donate",
+        "mediaingest.app.watcher_gui",
+        "mediaingest.cli",
+        "mediaingest.copyplan",
+        "mediaingest.headers",
+        "mediaingest.naming",
+        "mediaingest.families",
+        "mediaingest.watcher",
+        "mediaingest.detect",
+        "mediaingest.detect.bmd",
+        "mediaingest.detect.boxes",
+        "mediaingest.detect.capture_meta",
+        "mediaingest.detect.colr",
+        "mediaingest.detect.dji",
+        "mediaingest.detect.panasonic",
+        "mediaingest.detect.qtmeta",
+        "mediaingest.detect.registry",
+        "mediaingest.detect.sony",
+        "mediaingest.detect.sony_scan",
+        "mediaingest.detect_ext",
+        "mediaingest.detect_ext.gopro",
+    ],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[
+        "pytest",
+        "ruff",
+        "mypy",
+    ],
+    cipher=None,
+    noarchive=False,
+)
+
+pyz = PYZ(a.pure, cipher=None)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="SteadyCard",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=False,
+    disable_windowed_traceback=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.zipfiles,
+    a.datas,
+    strip=False,
+    upx=False,
+    name="SteadyCard",
+)
+
+app = BUNDLE(
+    coll,
+    name="SteadyCard.app",
+    icon="../src/mediaingest/resources/AppIcon.icns",
+    bundle_identifier="com.steadytakes.steadycard",
+    info_plist={
+        "CFBundleName": "SteadyCard",
+        "CFBundleDisplayName": "SteadyCard",
+        "CFBundleVersion": _VERSION,
+        "CFBundleShortVersionString": _VERSION,
+        "LSMinimumSystemVersion": "15.0",
+        "NSHighResolutionCapable": True,
+    },
+)

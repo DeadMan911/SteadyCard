@@ -69,6 +69,7 @@ def _copy(
     assume_yes: bool,
     date_filter: str | None = None,
     proxy_mode: str = "off",
+    verify: bool = False,
 ) -> int:
     plan = build_plan(
         card, root, enabled_families=default_families(), date_filter=date_filter, proxy_mode=proxy_mode
@@ -89,12 +90,15 @@ def _copy(
             print("Отменено: копирование не выполнялось.")
             return 0
     try:
-        summary = execute_copy(plan)
+        summary = execute_copy(plan, verify=verify)
     except CopyError as exc:
         print(f"Ошибка: {exc}")
         return 1
     if summary.ok:
-        print(f"Скопировано {len(summary.copied)} файл(ов); проверка размеров: OK; ledger и отчёт в корне.")
+        check_word = "размеров и sha256" if verify else "размеров"
+        print(
+            f"Скопировано {len(summary.copied)} файл(ов); проверка {check_word}: OK; ledger и отчёт в корне."
+        )
         return 0
     print(
         f"Скопировано {len(summary.copied)} файл(ов); ошибок проверки: {len(summary.failed)} "
@@ -118,6 +122,11 @@ def main(argv: list[str] | None = None) -> int:
     copy_parser.add_argument("path", type=Path, help="card root or folder to copy from")
     copy_parser.add_argument("--root", type=Path, help="session root (required for real copying)")
     copy_parser.add_argument("--yes", action="store_true", help="skip the interactive confirmation")
+    copy_parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="verify each copy with sha256 against the source (mismatch deletes the copy)",
+    )
     copy_parser.add_argument("--date", type=str, help="audio date filter (YYYY-MM-DD, BWF bext date)")
     copy_parser.add_argument(
         "--proxy",
@@ -144,7 +153,12 @@ def main(argv: list[str] | None = None) -> int:
             _print_plan(plan)
             return 0
         return _copy(
-            args.path, args.root, assume_yes=args.yes, date_filter=args.date, proxy_mode=args.proxy or "off"
+            args.path,
+            args.root,
+            assume_yes=args.yes,
+            date_filter=args.date,
+            proxy_mode=args.proxy or "off",
+            verify=args.verify,
         )
     parser.error(f"unknown command: {args.command}")
     return 2

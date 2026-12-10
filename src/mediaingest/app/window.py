@@ -80,6 +80,7 @@ UI_STRINGS: tuple[str, ...] = (
     "Мастер «Копировать» включён: кнопка «Копировать» активна",
     "Прокси (камеры)",
     "Переносить Proxy",
+    "Проверять sha256 копий",
     "Формат DaVinci Resolve Studio",
     "Прокси остаются на карте",
     "Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)",
@@ -135,6 +136,7 @@ class WorkerThread(QThread):
         families: frozenset[str],
         date_filter: str | None,
         proxy_mode: str = "off",
+        verify: bool = False,
     ) -> None:
         super().__init__()
         self._card = card
@@ -142,6 +144,7 @@ class WorkerThread(QThread):
         self._families = families
         self._date_filter = date_filter
         self._proxy_mode = proxy_mode
+        self._verify = verify
         self._stop = False
 
     def cancel(self) -> None:
@@ -169,6 +172,7 @@ class WorkerThread(QThread):
 
             summary = execute_copy(
                 plan,
+                verify=self._verify,
                 progress=progress,
                 should_stop=lambda: self._stop,
             )
@@ -303,6 +307,11 @@ class MainWindow(QMainWindow):
         self._proxy_hint.setObjectName("meta")
         self._proxy_hint.setWordWrap(True)
         body.addWidget(self._proxy_hint)
+
+        self._verify_hashes = QCheckBox(i18n.t("Проверять sha256 копий"), card)
+        self._verify_hashes.setChecked(self._settings.verify_hashes)
+        self._verify_hashes.toggled.connect(self._on_verify_toggled)
+        body.addWidget(self._verify_hashes)
 
         self._watcher_check = QCheckBox(i18n.t("Вотчер карт"), card)
         self._watcher_check.setChecked(self._settings.watch_enabled)
@@ -480,6 +489,10 @@ class MainWindow(QMainWindow):
         else:
             self._proxy_hint.setText(i18n.t("Прокси: соседняя папка «<папка> SUB», имена без изменений"))
 
+    def _on_verify_toggled(self, checked: bool) -> None:
+        self._settings.verify_hashes = checked
+        self._save_settings()
+
     def _proxy_mode(self) -> str:
         if not self._settings.copy_proxy:
             return "off"
@@ -644,7 +657,12 @@ class MainWindow(QMainWindow):
     def _start_worker(self, card: Path, root: Path | None) -> None:
         self._set_busy(True)
         self._worker = WorkerThread(
-            card, root, self._enabled_families(), self._date_filter(), self._proxy_mode()
+            card,
+            root,
+            self._enabled_families(),
+            self._date_filter(),
+            self._proxy_mode(),
+            verify=self._settings.verify_hashes,
         )
         self._worker.stage.connect(self._status.setText)
         self._worker.progressed.connect(self._on_progress)
@@ -770,6 +788,7 @@ class MainWindow(QMainWindow):
         self._master_copy.setText(i18n.t("Мастер «Копировать»"))
         self._copy_proxy.setText(i18n.t("Переносить Proxy"))
         self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve Studio"))
+        self._verify_hashes.setText(i18n.t("Проверять sha256 копий"))
         self._update_proxy_hint()
         self._root_locked_label.setText(i18n.t("Корень сессии заблокирован до перезапуска"))
         self._root_label.setText(str(self._root) if self._root else i18n.t("Корень не выбран"))
