@@ -39,9 +39,14 @@ from ..copyplan import MEDIA_SUFFIXES, CopyPlan, PlanEntry, build_plan, execute_
 from ..families import FAMILIES, FamilyStatus
 from ..headers import default_families
 from . import i18n
+from .donate import DonateDialog
 from .settings import GuiSettings, make_settings
 from .theme import SUCCESS, TEXT_FAINT
 from .watcher_gui import CardDialog, WatcherThread
+
+# Strong references to parentless dialogs so they are not garbage-collected
+# while visible (the main window may already be closed).
+_DONATE_HOLDER: list[DonateDialog] = []
 
 __all__ = ["MainWindow", "WorkerThread", "default_root_name"]
 
@@ -87,6 +92,10 @@ UI_STRINGS: tuple[str, ...] = (
     "Отмена",
     "План",
     "Пропустить",
+    "Вам нравится MediaIngest?",
+    "Отблагодарить 💛",
+    "Я уже поддержал — больше не показывать",
+    "Закрыть",
     "Готово",
     "Сканирование…",
     "Копирование…",
@@ -211,6 +220,7 @@ class MainWindow(QMainWindow):
         self._watcher: WatcherThread | None = None
         self._dialog: CardDialog | None = None
         self._queue: list[str] = []
+        self._donate_asked = False
         i18n.set_language(self._settings.language)
         self.setObjectName("mainWindow")
         self._build_ui()
@@ -778,4 +788,17 @@ class MainWindow(QMainWindow):
         self._stop_watcher()
         if self._dialog is not None:
             self._dialog.close()
+        if not self._settings.donate_thanked and not self._donate_asked:
+            self._donate_asked = True
+            # Non-modal, no parent: the offer survives the main window close
+            # and never blocks (tests and the operator both stay in control).
+            from .donate import DonateDialog
+
+            def mark_donated() -> None:
+                self._settings.donate_thanked = True
+                self._save_settings()
+
+            dialog = DonateDialog(on_already=mark_donated)
+            dialog.show()
+            _DONATE_HOLDER.append(dialog)
         super().closeEvent(event)

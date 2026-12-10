@@ -188,6 +188,61 @@ def test_watcher_dialog_copy_runs_copy(qapp, tmp_path: Path, store) -> None:  # 
     i18n.set_language("system")
 
 
+def test_donate_dialog_flow(qapp, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """D21: donation prompt on close, follows the app language, suppressed
+    after «I already supported»."""
+    from mediaingest.app import i18n
+    from mediaingest.app.donate import DonateDialog
+
+    # fresh settings → close shows the non-modal offer (never blocks)
+    window = MainWindow(GuiSettings(language="en"), store=store)
+    assert not window._settings.donate_thanked
+    window.close()
+    assert window._donate_asked is True
+    assert window._settings.donate_thanked is False  # honor system, not yet
+
+    i18n.set_language("en")
+    captured: list[bool] = []
+
+    def on_already() -> None:
+        captured.append(True)
+
+    dialog = DonateDialog(on_already=on_already)
+    texts = [
+        b.text()
+        for b in dialog.findChildren(__import__("PySide6.QtWidgets", fromlist=["QPushButton"]).QPushButton)
+    ]
+    assert "Donate 💛" in texts
+    assert "I already supported — don't show again" in texts
+    assert "Close" in texts
+    dialog._already()
+    assert captured == [True]
+    assert dialog.result() == DonateDialog.ALREADY
+
+    i18n.set_language("ru")
+    dialog_ru = DonateDialog(on_already=on_already)
+    texts_ru = [
+        b.text()
+        for b in dialog_ru.findChildren(__import__("PySide6.QtWidgets", fromlist=["QPushButton"]).QPushButton)
+    ]
+    assert "Отблагодарить 💛" in texts_ru
+    assert "Я уже поддержал — больше не показывать" in texts_ru
+    dialog_ru._already()
+    i18n.set_language("system")
+
+
+def test_donate_suppressed_after_flag(qapp, tmp_path: Path, store) -> None:  # noqa: ANN001
+    window = MainWindow(GuiSettings(donate_thanked=True, watch_enabled=False), store=store)
+    window.close()
+    assert window._donate_asked is False  # flag set → prompt skipped entirely
+
+
+def test_donate_url() -> None:
+    from mediaingest.app.donate import DONATE_URL
+
+    assert DONATE_URL == "https://steadytakes.payform.ru"
+
+
 def test_screenshot(themed_app, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
     """Offscreen self-test render → reports/gui/m2_window.png (owner check)."""
     qapp = themed_app

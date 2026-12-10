@@ -31,6 +31,7 @@ class GuiSettings:
     proxy_resolve: bool = False  # Resolve Studio layout (needs copy_proxy)
     watch_enabled: bool = True  # M3: offer inserted cards via the dialog queue
     never_volumes: str = ""  # comma-separated volume names for «never»
+    donate_thanked: bool = False  # D21: suppress the EN donation prompt
 
     # ---- persistence -----------------------------------------------------
     @classmethod
@@ -44,6 +45,7 @@ class GuiSettings:
             proxy_resolve=bool(store.value("options/proxy_resolve", False, type=bool)),
             watch_enabled=bool(store.value("options/watch_enabled", True, type=bool)),
             never_volumes=str(store.value("options/never_volumes", "") or ""),
+            donate_thanked=bool(store.value("options/donate_thanked", False, type=bool)),
         )
 
     def save(self, store: QSettings | None = None) -> None:
@@ -56,4 +58,5 @@ class GuiSettings:
         store.setValue("options/proxy_resolve", self.proxy_resolve)
         store.setValue("options/watch_enabled", self.watch_enabled)
         store.setValue("options/never_volumes", self.never_volumes)
+        store.setValue("options/donate_thanked", self.donate_thanked)
         store.sync()

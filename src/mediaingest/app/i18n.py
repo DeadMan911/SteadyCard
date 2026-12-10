@@ -29,6 +29,15 @@ _en: dict[str, str] = {
     "Никогда не предлагать": "Never offer",
     "План": "Plan",
     "Пропустить": "Skip",
+    "Вам нравится MediaIngest?": "Enjoying MediaIngest?",
+    "Если он экономит вам время на каждой съёмке — вы можете поддержать разработку.\n"
+    "Донаты помогают MediaIngest оставаться бесплатным и независимым.": (
+        "If it saves you time on every shoot, you can support its development.\n"
+        "Donations keep MediaIngest free and independent."
+    ),
+    "Отблагодарить 💛": "Donate 💛",
+    "Я уже поддержал — больше не показывать": "I already supported — don't show again",
+    "Закрыть": "Close",
     "Вотчер карт": "Card watcher",
     "MediaIngest — карта": "MediaIngest — card",
     "Идёт подсчёт файлов…": "Counting files…",
