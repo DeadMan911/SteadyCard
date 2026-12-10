@@ -20,8 +20,8 @@ LANGUAGES: tuple[tuple[str, str], ...] = (
 
 _en: dict[str, str] = {
     "Опции": "Options",
-    "Назначение — корень съёмки": "Destination — shoot root",
-    "Источник — карта памяти": "Source — memory card",
+    "Назначение": "Destination",
+    "Источник": "Source",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown": (
         "Which vendors to look for in file metadata; a disabled family yields an honest unknown"
     ),
@@ -65,12 +65,10 @@ _en: dict[str, str] = {
     "SteadyCard — сортировка карт памяти": "SteadyCard — card sorting",
     "Как в системе": "System default",
     "Язык интерфейса": "Interface language",
-    "Корень съёмки (куда складывать)": "Shoot root (destination)",
-    "Корень съёмки": "Shoot root",
-    "Корень не выбран": "Root not chosen",
+    "Назначение не выбрано": "Destination not chosen",
     "Создать…": "Create…",
     "Выбрать…": "Choose…",
-    "Корень сессии заблокирован до перезапуска": "Session root is locked until restart",
+    "Назначение заблокировано до перезапуска": "Destination is locked until restart",
     "Прокси (камеры)": "Proxies (camera)",
     "Переносить Proxy": "Transfer proxies",
     "Проверять sha256 копий": "Verify copies with sha256",
@@ -94,13 +92,13 @@ _en: dict[str, str] = {
     "Сканирование…": "Scanning…",
     "Копирование…": "Copying…",
     "Копирование остановлено между файлами": "Copy stopped between files",
-    "Корень не выбран — сначала выберите корень съёмки": ("Root not chosen — pick the shoot root first"),
-    "Имя новой папки корня:": "New root folder name:",
-    "Создать корень съёмки": "Create shoot root",
-    "Не удалось создать корень": "Could not create the root",
+    "Сначала выберите назначение": "Choose a destination first",
+    "Имя новой папки назначения:": "New destination folder name:",
+    "Создать назначение": "Create destination",
+    "Не удалось создать папку назначения": "Could not create the destination folder",
     "Отчёт не найден — сначала скопируйте файлы": ("Report not found — copy files first"),
-    "Выбор корня заблокирован до перезапуска приложения": (
-        "Root choice is locked until the app is restarted"
+    "Выбор назначения заблокирован до перезапуска приложения": (
+        "Destination choice is locked until the app is restarted"
     ),
     "Ошибок копирования": "Copy failures",
     "Отчёт: проверка размеров": "Report: size check",

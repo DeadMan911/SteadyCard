@@ -74,7 +74,7 @@ def _copy(
     plan = build_plan(
         card, root, enabled_families=default_families(), date_filter=date_filter, proxy_mode=proxy_mode
     )
-    print(f"План для корня {root}:")
+    print(f"План для назначения {root}:")
     _print_plan(plan)
     todo = plan.copy_entries()
     if not todo:
@@ -82,7 +82,7 @@ def _copy(
         return 0
     fits, free = check_free_space(root, sum(e.size for e in todo))
     if not fits:
-        print(f"Ошибка: не хватает места в корне (свободно {free} байт).")
+        print(f"Ошибка: не хватает места в папке назначения (свободно {free} байт).")
         return 1
     if not assume_yes:
         answer = input(_PROMPT).strip().lower()
@@ -97,7 +97,8 @@ def _copy(
     if summary.ok:
         check_word = "размеров и sha256" if verify else "размеров"
         print(
-            f"Скопировано {len(summary.copied)} файл(ов); проверка {check_word}: OK; ledger и отчёт в корне."
+            f"Скопировано {len(summary.copied)} файл(ов); проверка {check_word}: OK; "
+            "ledger и отчёт в папке назначения."
         )
         return 0
     print(

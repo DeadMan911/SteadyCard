@@ -160,9 +160,7 @@ class CardDialog(QDialog):
         self._copy_btn.setText(t("Копировать"))
         self._skip_btn.setText(t("Пропустить"))
         self._never_btn.setText(t("Никогда не предлагать"))
-        self._hint.setText(
-            "" if self._copy_btn.isEnabled() else t("Корень не выбран — сначала выберите корень съёмки")
-        )
+        self._hint.setText("" if self._copy_btn.isEnabled() else t("Сначала выберите назначение"))
         if self._summary is not None:
             files, total, planned = self._summary
             self.set_summary(files, total, planned=planned)
@@ -180,7 +178,7 @@ class CardDialog(QDialog):
         """Enabled only when a session root is chosen (D23: no master switch;
         the per-copy confirmation is the gate)."""
         self._copy_btn.setEnabled(enabled)
-        self._hint.setText("" if enabled else t("Корень не выбран — сначала выберите корень съёмки"))
+        self._hint.setText("" if enabled else t("Сначала выберите назначение"))
 
     @property
     def mount(self) -> str:

@@ -60,8 +60,8 @@ TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Папк�
 # checks every one of them has an EN overlay entry.
 UI_STRINGS: tuple[str, ...] = (
     "Опции",
-    "Назначение — корень съёмки",
-    "Источник — карта памяти",
+    "Назначение",
+    "Источник",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown",
     "Производители камер",
     "Никогда не предлагать",
@@ -73,11 +73,10 @@ UI_STRINGS: tuple[str, ...] = (
     "Оставить в плане только аудио за эту дату записи (из BWF); "
     "видео копируется целиком; пусто = без фильтра",
     "SteadyCard — сортировка карт памяти",
-    "Корень съёмки",
-    "Корень не выбран",
+    "Назначение не выбрано",
     "Создать…",
     "Выбрать…",
-    "Корень сессии заблокирован до перезапуска",
+    "Назначение заблокировано до перезапуска",
     "Прокси (камеры)",
     "Переносить Proxy",
     "Проверять sha256 копий",
@@ -115,12 +114,12 @@ UI_STRINGS: tuple[str, ...] = (
     "Сканирование…",
     "Копирование…",
     "Копирование остановлено между файлами",
-    "Корень не выбран — сначала выберите корень съёмки",
-    "Имя новой папки корня:",
-    "Создать корень съёмки",
-    "Не удалось создать корень",
+    "Сначала выберите назначение",
+    "Имя новой папки назначения:",
+    "Создать назначение",
+    "Не удалось создать папку назначения",
     "Отчёт не найден — сначала скопируйте файлы",
-    "Выбор корня заблокирован до перезапуска приложения",
+    "Выбор назначения заблокирован до перезапуска приложения",
     "Папка(и)",
     "Файлы не найдены",
     "Ошибок копирования",
@@ -321,14 +320,14 @@ class MainWindow(QMainWindow):
         body = QVBoxLayout(block)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(6)
-        self._root_caption = QLabel(i18n.t("Назначение — корень съёмки"), block)
+        self._root_caption = QLabel(i18n.t("Назначение"), block)
         self._root_caption.setObjectName("cardTitle")
         body.addWidget(self._root_caption)
-        self._root_label = QLabel(i18n.t("Корень не выбран"), block)
+        self._root_label = QLabel(i18n.t("Назначение не выбрано"), block)
         self._root_label.setObjectName("chip")
         self._root_label.setWordWrap(True)
         body.addWidget(self._root_label)
-        self._root_locked_label = QLabel(i18n.t("Корень сессии заблокирован до перезапуска"), block)
+        self._root_locked_label = QLabel(i18n.t("Назначение заблокировано до перезапуска"), block)
         self._root_locked_label.setObjectName("meta")
         self._root_locked_label.setVisible(False)
         body.addWidget(self._root_locked_label)
@@ -347,7 +346,7 @@ class MainWindow(QMainWindow):
 
         # D25/D27 (owner layout): «Источник» first, at the top of the left
         # panel — the card path gets the full panel width (D27).
-        self._card_caption = QLabel(i18n.t("Источник — карта памяти"), card)
+        self._card_caption = QLabel(i18n.t("Источник"), card)
         self._card_caption.setObjectName("cardTitle")
         body.addWidget(self._card_caption)
         self._card_edit = QLineEdit(card)
@@ -480,15 +479,15 @@ class MainWindow(QMainWindow):
 
     def _on_create_root(self) -> None:
         if self._root_locked:
-            self._status.setText(i18n.t("Выбор корня заблокирован до перезапуска приложения"))
+            self._status.setText(i18n.t("Выбор назначения заблокирован до перезапуска приложения"))
             return
         parent = QFileDialog.getExistingDirectory(self, i18n.t("Выбрать…"))
         if not parent:
             return
         name, ok = QInputDialog.getText(
             self,
-            i18n.t("Создать корень съёмки"),
-            i18n.t("Имя новой папки корня:"),
+            i18n.t("Создать назначение"),
+            i18n.t("Имя новой папки назначения:"),
             text=default_root_name(),
         )
         if not ok:
@@ -497,13 +496,13 @@ class MainWindow(QMainWindow):
         try:
             root.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            QMessageBox.warning(self, i18n.t("Не удалось создать корень"), str(exc))
+            QMessageBox.warning(self, i18n.t("Не удалось создать папку назначения"), str(exc))
             return
         self._choose_root(root, lock=True)
 
     def _on_choose_root(self) -> None:
         if self._root_locked:
-            self._status.setText(i18n.t("Выбор корня заблокирован до перезапуска приложения"))
+            self._status.setText(i18n.t("Выбор назначения заблокирован до перезапуска приложения"))
             return
         chosen = QFileDialog.getExistingDirectory(self, i18n.t("Выбрать…"))
         if chosen:
@@ -642,7 +641,7 @@ class MainWindow(QMainWindow):
 
     def _on_dialog_copy(self, dialog) -> None:  # noqa: ANN001
         if self._root is None:
-            self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
+            self._status.setText(i18n.t("Сначала выберите назначение"))
             return
         self._card_edit.setText(dialog.mount)
         self._close_dialog_next()
@@ -696,17 +695,17 @@ class MainWindow(QMainWindow):
     def _on_scan(self) -> None:
         card = self._current_card()
         if card is None:
-            self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
+            self._status.setText(i18n.t("Сначала выберите назначение"))
             return
         self._start_worker(card, None)
 
     def _on_copy(self) -> None:
         if self._root is None:
-            self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
+            self._status.setText(i18n.t("Сначала выберите назначение"))
             return
         card = self._current_card()
         if card is None:
-            self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
+            self._status.setText(i18n.t("Сначала выберите назначение"))
             return
         self._start_worker(card, self._root)
 
@@ -892,12 +891,12 @@ class MainWindow(QMainWindow):
         self._copy_proxy.setText(i18n.t("Переносить Proxy"))
         self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve Studio"))
         self._verify_hashes.setText(i18n.t("Проверять sha256 копий"))
-        self._card_caption.setText(i18n.t("Источник — карта памяти"))
-        self._root_caption.setText(i18n.t("Назначение — корень съёмки"))
+        self._card_caption.setText(i18n.t("Источник"))
+        self._root_caption.setText(i18n.t("Назначение"))
         self._about_btn.setText(i18n.t("О приложении"))
         self._update_proxy_hint()
-        self._root_locked_label.setText(i18n.t("Корень сессии заблокирован до перезапуска"))
-        self._root_label.setText(str(self._root) if self._root else i18n.t("Корень не выбран"))
+        self._root_locked_label.setText(i18n.t("Назначение заблокировано до перезапуска"))
+        self._root_label.setText(str(self._root) if self._root else i18n.t("Назначение не выбрано"))
         self._plan_caption.setText(
             f"{i18n.t('План для карты')}: {self._plan.card}"
             if self._plan is not None

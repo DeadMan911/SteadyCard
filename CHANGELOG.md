@@ -51,11 +51,14 @@ versions match GitHub releases (tags). Every release updates this file.
 - **EN:** layout correction (D26): the right panel is restored — three
   panels now: card choice left, Scan/Copy with progress bar above the
   table in the middle, destination (root) then Report in the right panel.
-- **RU:** подписи панелей как просил владелец (D27): слева вверху «Источник
-  — карта памяти» (поле пути на всю ширину), справа вверху «Назначение —
-  корень съёмки».
-- **EN:** panel headings as the owner worded them (D27): top-left “Source —
-  memory card” (full-width path field), top-right “Destination — shoot root”.
+- **RU:** подписи панелей как просил владелец (D27): слева вверху «Источник»
+  (поле пути на всю ширину), справа вверху «Назначение».
+- **EN:** panel headings as the owner worded them (D27): top-left “Source”
+  (full-width path field), top-right “Destination”.
+- **RU:** прежний термин папки назначения исключён из приложения полностью
+  (GUI и CLI) — везде только «Источник»/«Назначение» (D28).
+- **EN:** the old destination-folder term is excluded from the app entirely
+  (GUI and CLI) — only “Source”/“Destination” remain (D28).
 
 ### M2 — GUI v0.1 (2026-12-10)
 
