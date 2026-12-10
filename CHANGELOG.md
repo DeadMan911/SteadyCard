@@ -14,7 +14,7 @@ versions match GitHub releases (tags). Every release updates this file.
 
 Первый стабильный релиз: разбор карт памяти по папкам из метаданных
 (D21–D46 ниже), GUI в теме SteadyTakes, копирование с ledger/отчётом;
-последняя dev-сборка перед релизом — b72, релизная — b73 (ad-hoc подпись;
+последняя dev-сборка перед релизом — b72, релизная — b74 (ad-hoc подпись;
 нотаризация требует Developer ID владельца).
 
 ### В работе / In progress
