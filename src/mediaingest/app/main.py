@@ -23,7 +23,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     set_language(settings.language)
     apply_theme(app)
     window = MainWindow(settings)
-    window.resize(1100, 680)
     window.show()
     return app.exec()
 

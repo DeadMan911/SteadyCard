@@ -207,6 +207,12 @@ class MainWindow(QMainWindow):
         if root_dir:
             self._choose_root(Path(root_dir), lock=True)
         self._retranslate()
+        self.resize(1100, self._fit_height())
+
+    def _fit_height(self) -> int:
+        """Startup height fits the whole options card (owner request 2026-12-10)."""
+        hint = self._options_card.sizeHint().height()
+        return max(680, min(hint + 60, 1100))
 
     # ---- construction ------------------------------------------------------
 
@@ -229,6 +235,7 @@ class MainWindow(QMainWindow):
 
     def _build_options_card(self) -> QFrame:
         card = _Card(i18n.t("Опции"))
+        self._options_card = card
         body = card.body
 
         root_caption = QLabel(i18n.t("Корень съёмки — куда копировать"), card)

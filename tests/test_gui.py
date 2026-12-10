@@ -144,7 +144,6 @@ def test_screenshot(themed_app, card: Path, tmp_path: Path, store) -> None:  # n
     window._on_scan()
     window._worker.wait(10000)
     qapp.processEvents()
-    window.resize(1100, 680)
     window.show()
     qapp.processEvents()
     out_dir = Path(__file__).resolve().parents[1] / "reports" / "gui"
