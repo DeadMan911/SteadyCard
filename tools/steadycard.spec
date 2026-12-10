@@ -15,15 +15,16 @@ import os
 import re
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(SPEC)))
+_SRC = os.path.join(_ROOT, "src")
 _VERSION = re.search(
     r"__version__\s*=\s*[\"'](.+?)[\"']", open(f"{_ROOT}/src/mediaingest/app/version.py").read()
 ).group(1)
 
 a = Analysis(
     ["steadycard_app.py"],
-    pathex=["../src"],
+    pathex=[_SRC],
     binaries=[],
-    datas=[("../src/mediaingest/resources/AppIcon.icns", "resources")],
+    datas=[(os.path.join(_SRC, "mediaingest", "resources", "AppIcon.icns"), "resources")],
     hiddenimports=[
         "PySide6.QtCore",
         "PySide6.QtGui",
@@ -102,7 +103,7 @@ coll = COLLECT(
 app = BUNDLE(
     coll,
     name="SteadyCard.app",
-    icon="../src/mediaingest/resources/AppIcon.icns",
+    icon=os.path.join(_SRC, "mediaingest", "resources", "AppIcon.icns"),
     bundle_identifier="com.steadytakes.steadycard",
     info_plist={
         "CFBundleName": "SteadyCard",
