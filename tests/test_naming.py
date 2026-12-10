@@ -129,6 +129,13 @@ def test_model_token_sony_marketing_aliases() -> None:
     assert model_token("Pocket 4P") == "pocket4p"  # non-Sony untouched
 
 
+def test_model_token_vendor_prefix_aliases() -> None:
+    """Live-verified 2026-12-10: ZOOM F3 → f3 (recorder card), DC-GH7 → gh7."""
+    assert model_token("ZOOM F3") == "f3"
+    assert model_token("DC-GH7") == "gh7"
+    assert model_token("DC-S5M2") == "s5m2"
+
+
 # ---- D9 rendering (owner hand-style, live archive /Volumes/Sources/!2026) --
 
 

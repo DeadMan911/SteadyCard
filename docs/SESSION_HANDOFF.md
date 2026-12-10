@@ -69,8 +69,13 @@
 **DJI Mic 3 `/Volumes/NO NAME`:**
 - bext Originator = «MIC 3» → модель mic3, план `rec1 mic3 32bit`
   (Q9 закрыт; vendor в Originator нет → честно None).
-- Карта содержит пары `_edit.wav`/`_orig.wav` одного тейка — Q11 владельцу:
-  переносить обе / только orig / только edit.
+- Карта содержит пары `_edit.wav`/`_orig.wav` одного тейка — D14 (владелец):
+  переносить обе.
+
+**Panasonic GH7 `/Volumes/LUMIX`:**
+- P2 XML в контейнере: vendor Panasonic, модель DC-GH7, gamma V-Log,
+  4K/2ch/16bit → `cam1 gh7 vlog 4K` (алиас `DC-` добавлен). Sidecar-XML
+  на карте нет — детект только из контейнера, работает.
 - Раскладка Resolve-прокси сверена с живым архивом владельца
   (`cam…/Proxy/Air9265.mov`) — совпадает 1-в-1 (D13).
 

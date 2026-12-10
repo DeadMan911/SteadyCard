@@ -245,6 +245,12 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
 - D14 (решение владельца, 2026-12-10, Q11): пары `_edit`/`_orig` DJI Mic —
   переносить ОБЕ (как сейчас), без фильтрации.
 
+Живые находки (карта Panasonic GH7 `/Volumes/LUMIX`, read-only, 2026-12-10):
+
+- Детект GH7 подтверждён живьём: vendor Panasonic, модель `DC-GH7` из
+  P2 XML, gamma V-Log, 4K, 2ch/16bit → план `cam1 gh7 vlog 4K`
+  (алиас `DC-` → `gh7` добавлен, тесты обновлены). 90 тестов.
+
 Живые находки (карта Sony XAVC-S `/Volumes/Untitled`, read-only, 2026-12-10):
 
 - Q8 ЗАКРЫТ: sidecar `M01.xml` содержит
