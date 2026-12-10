@@ -756,7 +756,7 @@ def test_same_model_recorders_separate_by_scene_across_runs(tmp_path: Path) -> N
     plan_b = build_plan(card_b, root)
     assert plan_b.folders == ["rec2 f3 32bit"]
     entry_b = next(e for e in plan_b.entries if e.source.name.endswith(".WAV"))
-    assert entry_b.serial == "scene:F3B_MIC" and entry_b.action == "copy"
+    assert entry_b.serial == "scene:F3B_MIC#rec2" and entry_b.action == "copy"
     execute_copy(plan_b)
     assert (root / "rec2 f3 32bit" / "ZOOM_F3_MIC_001.WAV").is_file()
 
@@ -765,11 +765,11 @@ def test_same_model_recorders_separate_by_scene_across_runs(tmp_path: Path) -> N
     entry_a2 = next(e for e in plan_a2.entries if e.source.name.endswith(".WAV"))
     assert entry_a2.folder == "rec1 f3 32bit"
     assert entry_a2.action == "already-copied"
-    assert entry_a2.serial == "scene:F3A_MIC"
+    assert entry_a2.serial == "scene:F3A_MIC#rec1"
 
     ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
     serials = {rec.get("serial") for rec in ledger["entries"].values()}
-    assert {"scene:F3A_MIC", "scene:F3B_MIC"} <= serials
+    assert {"scene:F3A_MIC#rec1", "scene:F3B_MIC#rec2"} <= serials
 
 
 def test_owner_set_mic_sum_scenes_separate_across_runs(tmp_path: Path) -> None:
@@ -785,4 +785,77 @@ def test_owner_set_mic_sum_scenes_separate_across_runs(tmp_path: Path) -> None:
     plan_b = build_plan(card_b, root)
     assert plan_b.folders == ["rec2 f3 32bit"]
     entry_b = next(e for e in plan_b.entries if e.source.name.endswith(".WAV"))
-    assert entry_b.serial == "scene:ZOOM_F3_SUM" and entry_b.action == "copy"
+    assert entry_b.serial == "scene:ZOOM_F3_SUM#rec2" and entry_b.action == "copy"
+
+
+# ---- D45: recorder-only accumulating batch counter (identical defaults) ----
+
+
+def test_identical_default_scene_recorders_separate_by_source_batch(
+    tmp_path: Path,
+) -> None:
+    """D45 (owner): both recorders left on the identical default scene —
+    metadata cannot prove the body, so each new recognised source batch
+    accumulates the next recN in this destination; a recognised source
+    keeps its number on later plans."""
+    root = tmp_path / "root"
+    card_a = _f3_scene_card(tmp_path, "cardA", "ZOOM_F3")
+    card_b = _f3_scene_card(tmp_path, "cardB", "ZOOM_F3")
+
+    execute_copy(build_plan(card_a, root))
+    assert (root / "rec1 f3 32bit" / "ZOOM_F3_MIC_001.WAV").is_file()
+
+    plan_b = build_plan(card_b, root)
+    assert plan_b.folders == ["rec2 f3 32bit"]
+    entry_b = next(e for e in plan_b.entries if e.source.name.endswith(".WAV"))
+    assert entry_b.serial == "scene:ZOOM_F3#rec2" and entry_b.action == "copy"
+    execute_copy(plan_b)
+    assert (root / "rec2 f3 32bit" / "ZOOM_F3_MIC_001.WAV").is_file()
+
+    plan_a2 = build_plan(card_a, root)
+    entry_a2 = next(e for e in plan_a2.entries if e.source.name.endswith(".WAV"))
+    assert entry_a2.folder == "rec1 f3 32bit"
+    assert entry_a2.action == "already-copied"
+    assert entry_a2.serial == "scene:ZOOM_F3#rec1"
+
+
+def test_recognised_source_new_file_stays_in_its_batch(tmp_path: Path) -> None:
+    """D45: the same card re-planned after recording more files — old files
+    strongly match the ledger, so the batch number is recognised and the
+    new file joins the same recN instead of taking the next one."""
+    root = tmp_path / "root"
+    card = _f3_scene_card(tmp_path, "cardA", "ZOOM_F3")
+    execute_copy(build_plan(card, root))
+
+    (card / "ZOOM_F3_MIC_002.WAV").write_bytes(
+        make_wav_bytes(
+            bits=32,
+            bwf=True,
+            orig_date="2026-12-11",
+            originator="ZOOM F3",
+            scene="ZOOM_F3",
+        )
+    )
+    plan = build_plan(card, root)
+    assert plan.folders == ["rec1 f3 32bit"]
+    new_entry = next(e for e in plan.entries if e.source.name.endswith("_002.WAV"))
+    assert new_entry.action == "copy" and new_entry.serial == "scene:ZOOM_F3#rec1"
+
+
+def test_generic_recorder_wav_without_scene_uses_batch_counter(tmp_path: Path) -> None:
+    """D45 isolation: a vendor-less WAV (no scene, no serial) is a recorder
+    by role and gets the batch counter; video identity paths untouched."""
+    root = tmp_path / "root"
+    card_a = tmp_path / "cardA"
+    card_b = tmp_path / "cardB"
+    for card in (card_a, card_b):
+        card.mkdir(parents=True)
+        (card / "REC_0001.WAV").write_bytes(
+            make_wav_bytes(channels=2, bits=24, bwf=True, orig_date="2026-12-11")
+        )
+    execute_copy(build_plan(card_a, root))
+    assert (root / "rec1 unknown 24bit" / "REC_0001.WAV").is_file()
+    plan_b = build_plan(card_b, root)
+    assert plan_b.folders == ["rec2 unknown 24bit"]
+    entry_b = next(e for e in plan_b.entries if e.source.name.endswith(".WAV"))
+    assert entry_b.serial == "recorder#rec2" and entry_b.action == "copy"

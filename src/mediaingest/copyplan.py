@@ -31,6 +31,7 @@ from .headers import MEDIA_SUFFIXES, ProbeResult, probe_file
 from .naming import (
     DeviceKey,
     MediaKind,
+    folder_name,
     group_key,
     is_proxy_file,
     is_sidecar_of,
@@ -141,7 +142,6 @@ def build_plan(
         if probe_progress is not None:
             probe_progress(index + 1, len(files), path.name)
     probed = _inherit_audio_identity(probed)
-    profiles = [r.profile for r in probed]
     ledger = _load_ledger(root) if root is not None else {}
     if root is not None:
         # D41 (owner): destination-aware numbering — a body already in this
@@ -149,13 +149,17 @@ def build_plan(
         # the next free one for its folder suffix.
         existing_numbers, serial_numbers, folder_owners = _destination_numbering(root, ledger)
         folders_by_key = plan_folders(
-            profiles,
+            [r.profile for r in probed],
             existing=existing_numbers,
             serial_numbers=serial_numbers,
             folder_owners=folder_owners,
         )
+        # D45 (owner): recorders whose scene/serial cannot prove the body
+        # (identical defaults) take an accumulating per-source batch number.
+        # Applied after plan_folders so video numbering is never shifted.
+        probed = _apply_audio_batch_folders(probed, card, root, ledger, existing_numbers, folders_by_key)
     else:
-        folders_by_key = plan_folders(profiles)
+        folders_by_key = plan_folders([r.profile for r in probed])
     existing_names: dict[Path, set[str]] = {}
 
     plan = CopyPlan(card=card, root=root)
@@ -222,6 +226,89 @@ def build_plan(
         masters[profile.path.stem.lower()] = entry
     plan.entries.extend(_proxy_entries(probed, plan, masters, root, proxy_mode, ledger, card, existing_names))
     return plan
+
+
+def _apply_audio_batch_folders(
+    probed: list[ProbeResult],
+    card: Path,
+    root: Path,
+    ledger: dict[str, dict[str, object]],
+    existing: dict[tuple[str, str], set[int]],
+    folders_by_key: dict[tuple[DeviceKey, str, str, str], str],
+) -> list[ProbeResult]:
+    """D45 (owner): accumulating ``recN`` per recognised recorder source.
+
+    Separate audio-only rule for recorders that carry no provable body
+    serial (Zoom with the identical default scene on two bodies, generic
+    WAV): the body cannot be proven from metadata, so the *source batch*
+    is recognised instead.  A source whose files strongly match ledger
+    records already in this destination (D35 tripwires), or — ledger lost
+    — already sit at an existing contract path with exact size (D38),
+    keeps that batch number; a new source colliding with an existing
+    folder suffix gets the next accumulating number for that suffix.
+    Runs after ``plan_folders`` and only rewrites audio group folders +
+    the ledger serial token, so video numbering is never shifted.
+    """
+    groups: dict[DeviceKey, list[int]] = {}
+    for index, result in enumerate(probed):
+        profile = result.profile
+        if profile.kind is not MediaKind.AUDIO or profile.device.role != "rec":
+            continue
+        vendor = profile.device.vendor
+        serial = profile.device.serial
+        if vendor not in (None, "Zoom"):
+            continue  # inherited/camera audio keeps its video identity
+        if serial is not None and not serial.startswith("scene:"):
+            continue  # real container serial — D41 path, untouched
+        groups.setdefault(profile.device, []).append(index)
+    if not groups:
+        return probed
+
+    assigned: dict[str, set[int]] = {}
+    out = list(probed)
+    for device, indices in groups.items():
+        first = probed[indices[0]].profile
+        base_folder = folders_by_key[group_key(first)]
+        base_match = _FOLDER_NUMBER_RE.match(base_folder)
+        base_number = int(base_match.group(2)) if base_match else 1
+        base_suffix = base_match.group(3) if base_match else folder_name(first, 1).partition(" ")[2]
+        matched: list[int] = []
+        for index in indices:
+            profile = probed[index].profile
+            size = _size_of(profile.path)
+            hit = _ledger_match(ledger, card, profile.path, size, root=root)
+            if hit is not None:
+                match = _FOLDER_NUMBER_RE.match(hit.split("/", 1)[0])
+                if match is not None and match.group(1) == "rec":
+                    matched.append(int(match.group(2)))
+                continue
+            if _ledger_has_relpath(ledger, card, profile.path):
+                continue  # a non-matching record exists — never size-guess
+            suffix = folder_name(profile, 1).partition(" ")[2]
+            for number in sorted(existing.get(("rec", suffix), set())):
+                candidate = root / f"rec{number} {suffix}" / profile.path.name
+                if candidate.is_file() and _size_of(candidate) == size:
+                    matched.append(number)
+                    break
+        if matched:
+            number = min(matched)
+        else:
+            taken = set(existing.get(("rec", base_suffix), set())) | assigned.get(base_suffix, set())
+            number = max(taken) + 1 if taken else base_number
+        for index in indices:
+            suffix = folder_name(probed[index].profile, 1).partition(" ")[2]
+            assigned.setdefault(suffix, set()).add(number)
+        token = f"{device.serial or 'recorder'}#rec{number}"
+        for index in indices:
+            old_profile = out[index].profile
+            old_key = group_key(old_profile)
+            new_profile = replace(old_profile, device=replace(old_profile.device, serial=token))
+            new_key = group_key(new_profile)
+            folders_by_key[new_key] = folder_name(new_profile, number)
+            if old_key != new_key:
+                folders_by_key.pop(old_key, None)
+            out[index] = replace(out[index], profile=new_profile)
+    return out
 
 
 def _inherit_audio_identity(probed: list[ProbeResult]) -> list[ProbeResult]:

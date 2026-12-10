@@ -216,16 +216,25 @@ versions match GitHub releases (tags). Every release updates this file.
   эти имена владелец сам прописал в настройках своих рекордеров, поэтому
   две сегодняшние карты расходятся по `rec1` / `rec2`; видео-алгоритм не
   тронут. Разделяет только точная сцена в метаданных — имя файла не
-  читается; у рекордеров с одинаковой дефолтной сценой токены совпадут и
-  файлы сольются (шаблон имени там тоже одинаковый).
+  читается.
 - **EN:** two same-model recorders now separate by exact scene name
   (D44, owner): Zoom writes no body serial into WAV, but the full scene
   string is stored in every file — including the file-name prefix
   (`ZOOM_F3_MIC` / `ZOOM_F3_SUM`); those names are the owner's own
   recorder settings, so his two cards split into `rec1` / `rec2`; the
   video path is untouched. Only the exact metadata scene separates —
-  file names are never read, and recorders sharing the same default
-  scene (whose file-name template coincides too) will merge.
+  file names are never read.
+- **RU:** отдельное правило только для рекордеров (D45, владелец): если
+  сцена на обоих рекордерах одинаковая дефолтная и тело из метаданных не
+  доказуемо, папки раздаёт накапливающийся счётчик по источнику — каждый
+  новый источник в назначении получает следующий `recN`, а уже
+  скопированный и узнанный источник остаётся в своей папке; видео не
+  тронуто.
+- **EN:** a recorder-only rule (D45, owner): when both recorders carry the
+  identical default scene and the body cannot be proven from metadata, an
+  accumulating per-source counter assigns the folders — each new source
+  in the destination takes the next `recN`, while an already-copied,
+  recognised source stays in its folder; video is untouched.
 
 ### M2 — GUI v0.1 (2026-12-10)
 
