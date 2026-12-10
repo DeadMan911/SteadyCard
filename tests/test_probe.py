@@ -107,6 +107,72 @@ def test_wav_bext_originator_gives_model(tmp_path: Path) -> None:
     assert folder_name(result.profile, 1) == "rec1 f3 32bit"
 
 
+def test_zoom_scene_name_becomes_audio_device_token(tmp_path: Path) -> None:
+    """D44 (owner): Zoom F3 WAVs carry no body serial; the exact scene name
+    in every file (bext zSCENE) is the separator between same-model
+    recorders.  The _MIC/_SUM user-defined prefix stays part of the token —
+    it is the scene+filename-template combination already in metadata."""
+    mic = tmp_path / "ZOOM_F3_MIC_001.WAV"
+    mic.write_bytes(
+        make_wav_bytes(
+            bits=32,
+            bwf=True,
+            orig_date="2026-12-11",
+            originator="ZOOM F3",
+            scene="ZOOM_F3_MIC",
+        )
+    )
+    summ = tmp_path / "ZOOM_F3_SUM_001.WAV"
+    summ.write_bytes(
+        make_wav_bytes(
+            bits=32,
+            bwf=True,
+            orig_date="2026-12-11",
+            originator="ZOOM F3",
+            scene="ZOOM_F3_SUM",
+        )
+    )
+    other = tmp_path / "ZOOM_F3_MIC_002.WAV"
+    other.write_bytes(
+        make_wav_bytes(
+            bits=32,
+            bwf=True,
+            orig_date="2026-12-11",
+            originator="ZOOM F3",
+            scene="F3B_MIC",
+        )
+    )
+
+    mic_result = probe_file(mic)
+    assert mic_result.profile.device.vendor == "Zoom"
+    assert mic_result.profile.device.model == "F3"
+    assert mic_result.profile.device.serial == "scene:ZOOM_F3_MIC"
+    # owner's second card writes the SUM prefix → different device token
+    summ_result = probe_file(summ)
+    assert summ_result.profile.device.serial == "scene:ZOOM_F3_SUM"
+    assert summ_result.profile.device != mic_result.profile.device
+    # a custom scene name → its own token (second recorder, deliberately set)
+    assert probe_file(other).profile.device.serial == "scene:F3B_MIC"
+
+
+def test_zoom_ixml_scene_fallback_when_bext_has_none(tmp_path: Path) -> None:
+    """D44: if bext Description carries no zSCENE, iXML <SCENE> is used."""
+    path = tmp_path / "ZOOM_F3_MIC_003.WAV"
+    path.write_bytes(
+        make_wav_bytes(
+            bits=32,
+            bwf=True,
+            orig_date="2026-12-11",
+            originator="ZOOM F3",
+            ixml_scene="F3A_MIC",
+        )
+    )
+    result = probe_file(path)
+    assert result.profile.device.vendor == "Zoom"
+    assert result.profile.device.serial == "scene:F3A_MIC"
+    assert result.profile.record_date == "2026-12-11"
+
+
 def test_bwf_bext_detected(tmp_path: Path) -> None:
     """BWF = WAV with ``bext``; date parsed, model stays honestly unknown."""
     path = tmp_path / "REC_0002.BWF"

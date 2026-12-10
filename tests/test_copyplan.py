@@ -722,3 +722,67 @@ def test_ledger_records_body_serial(tmp_path: Path) -> None:
     execute_copy(build_plan(card, root))
     ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
     assert any(rec.get("serial") == "ANHXP7B002CM9X2" for rec in ledger["entries"].values())
+
+
+# ---- D44: same-model Zoom recorders separate by scene name (audio only) ----
+
+
+def _f3_scene_card(tmp_path: Path, name: str, scene: str) -> Path:
+    card = tmp_path / name
+    card.mkdir(parents=True)
+    (card / "ZOOM_F3_MIC_001.WAV").write_bytes(
+        make_wav_bytes(
+            bits=32,
+            bwf=True,
+            orig_date="2026-12-11",
+            originator="ZOOM F3",
+            scene=scene,
+        )
+    )
+    return card
+
+
+def test_same_model_recorders_separate_by_scene_across_runs(tmp_path: Path) -> None:
+    """D44 (owner): two Zoom F3 bodies unload in separate runs into one
+    destination.  Each recorder gets a different scene name, so body B
+    takes rec2 and body A keeps rec1 (scene token ledgered like D41)."""
+    root = tmp_path / "root"
+    card_a = _f3_scene_card(tmp_path, "cardA", "F3A_MIC")
+    card_b = _f3_scene_card(tmp_path, "cardB", "F3B_MIC")
+
+    execute_copy(build_plan(card_a, root))
+    assert (root / "rec1 f3 32bit" / "ZOOM_F3_MIC_001.WAV").is_file()
+
+    plan_b = build_plan(card_b, root)
+    assert plan_b.folders == ["rec2 f3 32bit"]
+    entry_b = next(e for e in plan_b.entries if e.source.name.endswith(".WAV"))
+    assert entry_b.serial == "scene:F3B_MIC" and entry_b.action == "copy"
+    execute_copy(plan_b)
+    assert (root / "rec2 f3 32bit" / "ZOOM_F3_MIC_001.WAV").is_file()
+
+    # recorder A again: still rec1, already copied, token reused from ledger
+    plan_a2 = build_plan(card_a, root)
+    entry_a2 = next(e for e in plan_a2.entries if e.source.name.endswith(".WAV"))
+    assert entry_a2.folder == "rec1 f3 32bit"
+    assert entry_a2.action == "already-copied"
+    assert entry_a2.serial == "scene:F3A_MIC"
+
+    ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
+    serials = {rec.get("serial") for rec in ledger["entries"].values()}
+    assert {"scene:F3A_MIC", "scene:F3B_MIC"} <= serials
+
+
+def test_owner_set_mic_sum_scenes_separate_across_runs(tmp_path: Path) -> None:
+    """D44 (owner): MIC/SUM are names the owner entered in his recorder
+    settings (not a Zoom default), so his two cards write different exact
+    scenes (ZOOM_F3_MIC vs ZOOM_F3_SUM — the scene+filename-template
+    combination in metadata) and separate across runs.  Only an
+    *identical* exact scene on both recorders would merge."""
+    root = tmp_path / "root"
+    card_a = _f3_scene_card(tmp_path, "cardA", "ZOOM_F3_MIC")
+    card_b = _f3_scene_card(tmp_path, "cardB", "ZOOM_F3_SUM")
+    execute_copy(build_plan(card_a, root))
+    plan_b = build_plan(card_b, root)
+    assert plan_b.folders == ["rec2 f3 32bit"]
+    entry_b = next(e for e in plan_b.entries if e.source.name.endswith(".WAV"))
+    assert entry_b.serial == "scene:ZOOM_F3_SUM" and entry_b.action == "copy"

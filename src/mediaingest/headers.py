@@ -161,7 +161,7 @@ def probe_file(
     gamma_label, gamma_source, gamma_reason = _probe_gamma(p, enabled_families)
     vendor, model, serial, model_reason = _probe_identity(p)
     if kind is MediaKind.AUDIO and suffix in {".wav", ".bwf"} and model is None:
-        originator = _read_bext_originator(p)
+        originator, scene = _read_bext_identity(p)
         if originator:
             # Live-verified (Zoom F3 card, 2026-12-10): BWF Originator carries
             # the recorder model ("ZOOM F3"); vendor prefix split off.
@@ -170,6 +170,18 @@ def probe_file(
             else:
                 model = originator
             model_reason = None
+        # D44 (owner): Zoom writes no recorder serial anywhere (Originator-
+        # Reference empty — live-verified; EBU R99 reserves it for exactly
+        # that serial, BWFMetaEdit/H6 dumps confirm Zoom blanks it).  The
+        # separator the owner chose instead: the exact scene name, which is
+        # written into every file (bext zSCENE, mirrored in iXML <SCENE>).
+        # Zoom's scene already carries the user-defined file-name prefix
+        # (e.g. ZOOM_F3_MIC vs ZOOM_F3_SUM), so scene+filename-template is
+        # one metadata fact, not two — the filename itself is never read.
+        # Different exact scenes on same-model recorders therefore separate
+        # into rec1/rec2 — audio only, video identity untouched.
+        if vendor == "Zoom" and serial is None:
+            serial = _scene_serial(scene) or _scene_serial(_read_ixml_scene(p) or "")
     if vendor is None and kind is MediaKind.AUDIO:
         model_reason = model_reason or "WAV/BWF-заголовок не содержит модели устройства"
 
@@ -586,8 +598,44 @@ def _probe_iso_audio(p: Path) -> tuple[int | None, int | None, int | None, str |
 # ---- WAV/BWF ---------------------------------------------------------------
 
 
-def _read_bext_originator(p: Path) -> str | None:
-    """BWF ``bext Originator`` (recorder model, EBU Tech 3285) or ``None``."""
+_SCENE_RE: Final = re.compile(r"<SCENE>\s*([^<]*?)\s*</SCENE>", re.IGNORECASE)
+
+
+def _scene_serial(scene: str | None) -> str | None:
+    """D44 (owner): device-token from the exact Zoom scene name, or ``None``.
+
+    Zoom writes no recorder serial into WAV/BWF (live-verified), so the
+    owner-chosen separator is the scene name recorded in every file.  The
+    scene is kept whole, whatever it contains: the owner's ``_MIC``/``_SUM``
+    prefixes are his own recorder settings, not a Zoom default and not a
+    special case in code.  Two recorders left on the identical default
+    scene (and identical file-name template) yield identical tokens and
+    merge — no scene+template combination can separate them either.
+    The file name itself is never consulted.
+    """
+    if not scene:
+        return None
+    cleaned = re.sub(r"\s+", "_", scene.strip().strip("\x00").upper()).strip("_")
+    return f"scene:{cleaned}" if cleaned else None
+
+
+def _scene_from_bext_description(description: str) -> str | None:
+    """Zoom ``zSCENE=`` line from the bext Description field (live F3)."""
+    for line in re.split(r"\r\n|\r|\n", description):
+        key, sep, value = line.partition("=")
+        if sep and key.strip().strip("\x00").upper() == "ZSCENE":
+            scene = value.strip().strip("\x00").strip()
+            return scene or None
+    return None
+
+
+def _read_bext_identity(p: Path) -> tuple[str | None, str | None]:
+    """``(bext Originator, bext zSCENE)`` for WAV/BWF, either may be ``None``.
+
+    Layout (EBU Tech 3285): Description[256] Originator[32]
+    OriginatorReference[32] … Zoom stores its scene in Description as a
+    ``zSCENE=`` line (live-verified on the owner's F3 cards, 2026-12-11).
+    """
     try:
         with p.open("rb") as fh:
             fh.seek(0, 2)
@@ -599,9 +647,38 @@ def _read_bext_originator(p: Path) -> str | None:
                 if len(chunk_head) < 8:
                     break
                 cid, csize = struct.unpack("<4sI", chunk_head)
-                if cid == b"bext" and csize >= 338:
-                    originator = fh.read(288)[256:288].rstrip(b"\x00").decode("ascii", "replace").strip()
-                    return originator or None
+                if cid == b"data":
+                    break
+                if cid == b"bext" and csize >= 288:
+                    head = fh.read(288)
+                    description = head[:256].decode("ascii", "replace")
+                    originator = head[256:288].rstrip(b"\x00").decode("ascii", "replace").strip()
+                    return originator or None, _scene_from_bext_description(description)
+                pos += 8 + csize + (csize & 1)
+    except OSError:
+        return None, None
+    return None, None
+
+
+def _read_ixml_scene(p: Path) -> str | None:
+    """``<SCENE>`` from the WAV ``iXML`` chunk (fallback for D44), or ``None``."""
+    try:
+        with p.open("rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            pos = 12
+            while pos + 8 <= size:
+                fh.seek(pos)
+                chunk_head = fh.read(8)
+                if len(chunk_head) < 8:
+                    break
+                cid, csize = struct.unpack("<4sI", chunk_head)
+                if cid == b"data":
+                    break
+                if cid == b"iXML":
+                    xml = fh.read(min(csize, 1_000_000)).decode("utf-8", "replace")
+                    match = _SCENE_RE.search(xml)
+                    return match.group(1).strip() or None if match else None
                 pos += 8 + csize + (csize & 1)
     except OSError:
         return None

@@ -210,6 +210,22 @@ versions match GitHub releases (tags). Every release updates this file.
   “Not enough space: need X GB, free Y GB” (in the UI language) and the
   Copy button stays disabled — before, after reading the bar reached the
   end and the refusal looked like an empty copy.
+- **RU:** два рекордера одной модели теперь разделяются по имени сцены
+  (D44, владелец): Zoom не пишет серийник корпуса в WAV, а сцена пишется в
+  каждый файл целиком — включая префикс имени (`ZOOM_F3_MIC` / `ZOOM_F3_SUM`);
+  эти имена владелец сам прописал в настройках своих рекордеров, поэтому
+  две сегодняшние карты расходятся по `rec1` / `rec2`; видео-алгоритм не
+  тронут. Разделяет только точная сцена в метаданных — имя файла не
+  читается; у рекордеров с одинаковой дефолтной сценой токены совпадут и
+  файлы сольются (шаблон имени там тоже одинаковый).
+- **EN:** two same-model recorders now separate by exact scene name
+  (D44, owner): Zoom writes no body serial into WAV, but the full scene
+  string is stored in every file — including the file-name prefix
+  (`ZOOM_F3_MIC` / `ZOOM_F3_SUM`); those names are the owner's own
+  recorder settings, so his two cards split into `rec1` / `rec2`; the
+  video path is untouched. Only the exact metadata scene separates —
+  file names are never read, and recorders sharing the same default
+  scene (whose file-name template coincides too) will merge.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

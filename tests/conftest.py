@@ -197,15 +197,30 @@ def make_wav_bytes(
     rate: int = 48000,
     bwf: bool = False,
     orig_date: str | None = None,
+    originator: str | None = None,
+    scene: str | None = None,
+    ixml_scene: str | None = None,
 ) -> bytes:
-    """RIFF/WAVE with ``fmt `` chunk; ``bext`` chunk (with OriginationDate) marks BWF."""
+    """RIFF/WAVE with ``fmt `` chunk; ``bext`` chunk (with OriginationDate) marks BWF.
+
+    D44 test hooks: ``originator`` fills bext Originator[32], ``scene`` the
+    Zoom ``zSCENE=`` Description line, ``ixml_scene`` an iXML ``<SCENE>``.
+    """
     frame = channels * (bits // 8)
     fmt = struct.pack("<HHIIHH", 1, channels, rate, rate * frame, frame, bits)
     chunks = _wave_chunk(b"fmt ", fmt)
     if bwf:
         date_field = (orig_date or "0000-00-00").encode("ascii")[:10].ljust(10, b"\x00")
-        bext = b"\x00" * 320 + date_field + b"\x00" * (602 - 330)
+        description = f"zTAKE=001\r\nzSCENE={scene}\r\n" if scene else ""
+        desc_field = description.encode("ascii")[:256].ljust(256, b"\x00")
+        originator_field = (originator or "").encode("ascii")[:32].ljust(32, b"\x00")
+        # Description[256] Originator[32] OriginatorReference[32] Date[10] Time[8] … → 602 bytes
+        bext = desc_field + originator_field + b"\x00" * 32 + date_field + b"00:00:00"
+        bext = bext.ljust(602, b"\x00")
         chunks += _wave_chunk(b"bext", bext)
+    if ixml_scene is not None:
+        xml = f'<?xml version="1.0" encoding="UTF-8"?><BWFXML><SCENE>{ixml_scene}</SCENE></BWFXML>'.encode()
+        chunks += _wave_chunk(b"iXML", xml)
     chunks += _wave_chunk(b"data", b"\x00" * 32)
     body = b"WAVE" + chunks
     return b"RIFF" + struct.pack("<I", len(body)) + body
