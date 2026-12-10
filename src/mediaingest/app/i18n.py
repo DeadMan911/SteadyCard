@@ -25,6 +25,8 @@ _en: dict[str, str] = {
         "Which vendors to look for in file metadata; a disabled family yields an honest unknown"
     ),
     "Производители камер": "Camera manufacturers",
+    "Настройки": "Settings",
+    "Показать/скрыть настройки камер": "Show/hide camera settings",
     "Никогда не предлагать": "Never offer",
     "Пропустить": "Skip",
     "Подтвердить копирование": "Confirm copying",

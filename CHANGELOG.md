@@ -71,6 +71,14 @@ versions match GitHub releases (tags). Every release updates this file.
 - **EN:** side panels as SteadyTakes sidebars (D30): flat dark 246px panels
   flush to the window edges, “SOURCE”/“DESTINATION” caps block headers,
   left footer with brand and About + version; no more “Options” card.
+- **RU:** воздух и никаких лишних обводок (D31): чекбоксы лежат на панели
+  без залитых полос, между блоками добавлены отступы, чекбоксы камер
+  переехали в «Настройки» (плоская кнопка-тоггл в сайдбаре, страница в
+  центре), боковые кнопки — плоские строки как в SteadyTakes.
+- **EN:** breathing room, no stray boxes (D31): checkboxes sit on the panel
+  with no filled strips, spacing added between blocks, camera-family
+  checkboxes moved to a “Settings” page (flat sidebar toggle + centre
+  page), sidebar buttons are flat nav rows like SteadyTakes.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

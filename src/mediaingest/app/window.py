@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -65,6 +66,8 @@ UI_STRINGS: tuple[str, ...] = (
     "ИСТОЧНИК",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown",
     "Производители камер",
+    "Настройки",
+    "Показать/скрыть настройки камер",
     "Никогда не предлагать",
     "SteadyCard — карта",
     "Идёт подсчёт файлов…",
@@ -229,6 +232,14 @@ def _block_header(text: str, parent: QWidget) -> QLabel:
     return label
 
 
+def _section_header(text: str, parent: QWidget) -> QLabel:
+    """Settings-page section label (SteadyTakes ``_section_header``, D31)."""
+    label = QLabel(text, parent)
+    label.setObjectName("sectionHeader")
+    label.setContentsMargins(0, 8, 0, 0)
+    return label
+
+
 def _row(*widgets: QWidget, stretch_last: bool = True) -> QHBoxLayout:
     layout = QHBoxLayout()
     layout.setSpacing(8)
@@ -294,26 +305,34 @@ class MainWindow(QMainWindow):
         middle = QWidget(central)
         middle_layout = QVBoxLayout(middle)
         middle_layout.setContentsMargins(12, 12, 12, 12)
-        middle_layout.setSpacing(6)
+        middle_layout.setSpacing(10)  # D31: air between actions, caption, table
         middle_layout.addWidget(self._build_actions_block(middle))
         self._plan_caption = QLabel(i18n.t("План не построен"), middle)
         self._plan_caption.setObjectName("meta")
         middle_layout.addWidget(self._plan_caption)
         middle_layout.addWidget(self._build_table(), 1)
-        layout.addWidget(middle, 1)
+        # D31 (owner, SteadyTakes pattern): the centre column is a stack —
+        # page 0 is the plan table, page 1 the «Настройки» page holding the
+        # camera-family checkboxes (no longer always visible in the sidebar).
+        self._main_stack = QStackedWidget(central)
+        self._main_stack.addWidget(middle)
+        self._main_stack.addWidget(self._build_settings_page(central))
+        layout.addWidget(self._main_stack, 1)
         layout.addWidget(self._build_right_panel(central), 0)
 
     def _build_root_block(self, parent: QWidget) -> QWidget:
         """Destination (session root) block, top of the right panel (D26 —
         restored as its own panel; «Отчёт» sits right below it)."""
         block = QWidget(parent)
+        block.setObjectName("sidebarBody")  # D31: unpainted container (SteadyTakes)
+        block.setStyleSheet("background: none;")
         body = QVBoxLayout(block)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(6)
         self._root_caption = _block_header(i18n.t("НАЗНАЧЕНИЕ"), block)
         body.addWidget(self._root_caption)
         self._root_label = QLabel(i18n.t("Назначение не выбрано"), block)
-        self._root_label.setObjectName("chip")
+        self._root_label.setObjectName("meta")  # D31: no outlined pill (SteadyTakes)
         self._root_label.setWordWrap(True)
         body.addWidget(self._root_label)
         self._root_locked_label = QLabel(i18n.t("Назначение заблокировано до перезапуска"), block)
@@ -323,9 +342,14 @@ class MainWindow(QMainWindow):
 
         self._create_root_btn = QPushButton(i18n.t("Создать…"), block)
         self._choose_root_btn = QPushButton(i18n.t("Выбрать…"), block)
+        # D31: flat nav rows like SteadyTakes export buttons — no box/border.
+        self._create_root_btn.setProperty("nav", True)
+        self._choose_root_btn.setProperty("nav", True)
         self._create_root_btn.clicked.connect(self._on_create_root)
         self._choose_root_btn.clicked.connect(self._on_choose_root)
-        body.addLayout(_row(self._create_root_btn, self._choose_root_btn, stretch_last=False))
+        # D31: stacked full-width nav rows, like SteadyTakes export buttons.
+        body.addWidget(self._create_root_btn)
+        body.addWidget(self._choose_root_btn)
         return block
 
     def _build_sidebar(self, parent: QWidget) -> QFrame:
@@ -361,71 +385,82 @@ class MainWindow(QMainWindow):
         self._card_edit = QLineEdit(card)
         self._card_edit.setPlaceholderText("/Volumes/…")
         self._card_pick = QPushButton(i18n.t("Выбрать…"), card)
+        self._card_pick.setProperty("nav", True)  # D31: flat row, no box (SteadyTakes)
+        self._card_pick.setCursor(Qt.CursorShape.PointingHandCursor)
         self._card_pick.clicked.connect(self._on_pick_card)
         body.addWidget(self._card_edit)
         body.addWidget(self._card_pick)
 
+        body.addSpacing(10)  # D31: air between sidebar blocks (SteadyTakes rhythm)
         self._proxy_caption = QLabel(i18n.t("Прокси (камеры)"), card)
         self._proxy_caption.setObjectName("cardTitle")
         body.addWidget(self._proxy_caption)
-        self._copy_proxy = QCheckBox(i18n.t("Переносить Proxy"), card)
+        # D31: checkboxes live in their own indented, unpainted box exactly
+        # like SteadyTakes' exclude box — no filled strip behind a row.
+        proxy_box = QWidget(card)
+        proxy_box.setObjectName("sidebarBody")
+        proxy_box.setStyleSheet("background: none;")
+        proxy_lay = QVBoxLayout(proxy_box)
+        proxy_lay.setContentsMargins(0, 2, 0, 2)
+        proxy_lay.setSpacing(2)
+        self._copy_proxy = QCheckBox(i18n.t("Переносить Proxy"), proxy_box)
         self._copy_proxy.setProperty("exclude", True)  # SteadyTakes option row (D29)
         self._copy_proxy.setChecked(self._settings.copy_proxy)
         self._copy_proxy.toggled.connect(self._on_copy_proxy_toggled)
-        body.addWidget(self._copy_proxy)
-        self._proxy_resolve = QCheckBox(i18n.t("Формат DaVinci Resolve Studio"), card)
+        proxy_lay.addWidget(self._copy_proxy)
+        self._proxy_resolve = QCheckBox(i18n.t("Формат DaVinci Resolve Studio"), proxy_box)
         self._proxy_resolve.setProperty("exclude", True)
         self._proxy_resolve.setChecked(self._settings.proxy_resolve)
         self._proxy_resolve.setEnabled(self._settings.copy_proxy)
         self._proxy_resolve.toggled.connect(self._on_proxy_resolve_toggled)
-        body.addWidget(self._proxy_resolve)
+        proxy_lay.addWidget(self._proxy_resolve)
 
-        self._verify_hashes = QCheckBox(i18n.t("Проверять sha256 копий"), card)
+        self._verify_hashes = QCheckBox(i18n.t("Проверять sha256 копий"), proxy_box)
         self._verify_hashes.setProperty("exclude", True)
         self._verify_hashes.setChecked(self._settings.verify_hashes)
         self._verify_hashes.toggled.connect(self._on_verify_toggled)
-        body.addWidget(self._verify_hashes)
+        proxy_lay.addWidget(self._verify_hashes)
+        body.addWidget(proxy_box)
 
-        families_caption = QLabel(i18n.t("Производители камер"), card)
-        families_caption.setObjectName("cardTitle")
-        families_caption.setToolTip(
-            i18n.t("Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown")
-        )
-        body.addWidget(families_caption)
-        self._family_checks: dict[str, QCheckBox] = {}
-        for info in FAMILIES.values():
-            check = QCheckBox(i18n.t(info.label), card)
-            check.setProperty("exclude", True)
-            check.setChecked(info.status is FamilyStatus.READY and info.default_enabled)
-            if info.status is not FamilyStatus.READY:
-                check.setEnabled(False)
-                check.setText(f"{i18n.t(info.label)}{i18n.t(' (нужен образец)')}")
-                check.setToolTip(i18n.t("Детектор ждёт живой образец камеры — до него честный unknown"))
-            self._family_checks[info.family_id] = check
-            body.addWidget(check)
+        # D31: camera-family checkboxes moved to the «Настройки» page
+        # (SteadyTakes pattern) — they no longer crowd the sidebar.
 
-        date_caption = QLabel(i18n.t("Фильтр даты аудио"), card)
-        date_caption.setObjectName("cardTitle")
-        date_caption.setToolTip(
+        body.addSpacing(10)
+        self._date_caption = QLabel(i18n.t("Фильтр даты аудио"), card)
+        self._date_caption.setObjectName("cardTitle")
+        self._date_caption.setToolTip(
             i18n.t(
                 "Оставить в плане только аудио за эту дату записи (из BWF); "
                 "видео копируется целиком; пусто = без фильтра"
             )
         )
-        body.addWidget(date_caption)
+        body.addWidget(self._date_caption)
         self._date_edit = QLineEdit(card)
         self._date_edit.setPlaceholderText("YYYY-MM-DD")
         body.addWidget(self._date_edit)
 
-        language_caption = QLabel(i18n.t("Язык интерфейса"), card)
-        language_caption.setObjectName("cardTitle")
-        body.addWidget(language_caption)
+        body.addSpacing(10)
+        self._language_caption = QLabel(i18n.t("Язык интерфейса"), card)
+        self._language_caption.setObjectName("cardTitle")
+        body.addWidget(self._language_caption)
         self._language_combo = QComboBox(card)
         for mode, label in i18n.LANGUAGES:
             self._language_combo.addItem(i18n.t(label), mode)
         self._language_combo.setCurrentIndex(max(self._language_combo.findData(self._settings.language), 0))
         self._language_combo.currentIndexChanged.connect(self._on_language_changed)
         body.addWidget(self._language_combo)
+
+        # D31: SteadyTakes settings toggle — a flat checkable nav row that
+        # swaps the centre stack to the «Настройки» page (camera families).
+        body.addSpacing(10)
+        self._settings_toggle = QPushButton(i18n.t("Настройки"), card)
+        self._settings_toggle.setCheckable(True)
+        self._settings_toggle.setChecked(False)
+        self._settings_toggle.setProperty("nav", True)
+        self._settings_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._settings_toggle.setToolTip(i18n.t("Показать/скрыть настройки камер"))
+        self._settings_toggle.clicked.connect(self._on_toggle_settings)
+        body.addWidget(self._settings_toggle)
 
         body.addStretch(1)
         scroll.setWidget(card)
@@ -460,6 +495,66 @@ class MainWindow(QMainWindow):
         footer_layout.addLayout(about_row)
         root.addWidget(footer)
         return sidebar
+
+    def _build_settings_page(self, parent: QWidget) -> QWidget:
+        """«Настройки» page (D31), mirroring SteadyTakes: a scrollable form
+        (24 px margins, 16 px rhythm, section header + card) swapped into
+        the centre stack by the sidebar toggle.  Holds the camera-family
+        checkboxes that used to crowd the sidebar."""
+        page = QWidget(parent)
+        self._settings_page = page
+        page_lay = QVBoxLayout(page)
+        page_lay.setContentsMargins(0, 0, 0, 0)
+        page_lay.setSpacing(0)
+        scroll = QScrollArea(page)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        lay = QVBoxLayout(content)
+        lay.setContentsMargins(24, 24, 24, 24)
+        lay.setSpacing(16)
+
+        self._families_caption = _section_header(i18n.t("Производители камер"), content)
+        self._families_caption.setToolTip(
+            i18n.t("Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown")
+        )
+        lay.addWidget(self._families_caption)
+
+        card = QFrame(content)
+        card.setObjectName("card")
+        card.setMaximumWidth(760)
+        card_lay = QVBoxLayout(card)
+        card_lay.setContentsMargins(12, 10, 12, 10)
+        card_lay.setSpacing(8)
+        self._families_hint = QLabel(
+            i18n.t("Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown"),
+            card,
+        )
+        self._families_hint.setObjectName("meta")
+        self._families_hint.setWordWrap(True)
+        card_lay.addWidget(self._families_hint)
+        self._family_checks: dict[str, QCheckBox] = {}
+        for info in FAMILIES.values():
+            check = QCheckBox(i18n.t(info.label), card)
+            check.setProperty("exclude", True)
+            check.setChecked(info.status is FamilyStatus.READY and info.default_enabled)
+            if info.status is not FamilyStatus.READY:
+                check.setEnabled(False)
+                check.setText(f"{i18n.t(info.label)}{i18n.t(' (нужен образец)')}")
+                check.setToolTip(i18n.t("Детектор ждёт живой образец камеры — до него честный unknown"))
+            self._family_checks[info.family_id] = check
+            card_lay.addWidget(check)
+        lay.addWidget(card)
+        lay.addStretch(1)
+
+        scroll.setWidget(content)
+        page_lay.addWidget(scroll)
+        return page
+
+    def _on_toggle_settings(self) -> None:
+        """SteadyTakes pattern (D31): swap the centre stack page."""
+        show = self._settings_toggle.isChecked()
+        self._main_stack.setCurrentIndex(1 if show else 0)
 
     def _build_table(self) -> QTableWidget:
         self._table = QTableWidget(0, 4, self)
@@ -509,6 +604,7 @@ class MainWindow(QMainWindow):
         body.setContentsMargins(12, 12, 12, 8)
         body.setSpacing(6)
         body.addWidget(self._build_root_block(column))
+        body.addSpacing(8)  # D31: air before the «Отчёт» nav row
         self._report_btn = QPushButton(i18n.t("Отчёт"), column)
         self._report_btn.setProperty("nav", True)
         self._report_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -940,6 +1036,16 @@ class MainWindow(QMainWindow):
         self._card_caption.setText(i18n.t("ИСТОЧНИК"))
         self._root_caption.setText(i18n.t("НАЗНАЧЕНИЕ"))
         self._about_btn.setText(i18n.t("О приложении"))
+        self._settings_toggle.setText(i18n.t("Настройки"))
+        self._date_caption.setText(i18n.t("Фильтр даты аудио"))
+        self._language_caption.setText(i18n.t("Язык интерфейса"))
+        self._families_caption.setText(i18n.t("Производители камер"))
+        self._families_hint.setText(
+            i18n.t("Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown")
+        )
+        for info in FAMILIES.values():
+            suffix = i18n.t(" (нужен образец)") if info.status is not FamilyStatus.READY else ""
+            self._family_checks[info.family_id].setText(f"{i18n.t(info.label)}{suffix}")
         self._update_proxy_hint()
         self._root_locked_label.setText(i18n.t("Назначение заблокировано до перезапуска"))
         self._root_label.setText(str(self._root) if self._root else i18n.t("Назначение не выбрано"))

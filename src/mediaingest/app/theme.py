@@ -156,8 +156,15 @@ QCheckBox[exclude="true"]::indicator:hover {{ border-color: {ACCENT}; }}
 QCheckBox[exclude="true"]::indicator:checked {{
     background: {ACCENT}; border-color: {ACCENT};
 }}
-QCheckBox[exclude="true"]:disabled, QCheckBox[exclude="true"]:disabled::indicator {{
-    color: {TEXT_FAINT}; border-color: {BORDER}; background: {SURFACE};
+QCheckBox[exclude="true"]:disabled {{ color: {TEXT_FAINT}; }}
+QCheckBox[exclude="true"]:disabled::indicator {{
+    border-color: {BORDER}; background: {SURFACE};
+}}
+/* D31 (owner): sidebar/card checkboxes must never paint a filled strip over
+   the panel — the widget itself stays transparent, only the indicator box
+   carries a fill (verified by pixel sample: row = sidebar colour). */
+QWidget#sidebarBody QCheckBox, QFrame#card QCheckBox {{
+    background-color: transparent;
 }}
 
 /* ---------- inputs ---------- */
