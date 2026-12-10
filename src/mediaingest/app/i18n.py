@@ -27,6 +27,8 @@ _en: dict[str, str] = {
     ),
     "Производители камер": "Camera manufacturers",
     "Никогда не предлагать": "Never offer",
+    "План": "Plan",
+    "Пропустить": "Skip",
     "Вотчер карт": "Card watcher",
     "MediaIngest — карта": "MediaIngest — card",
     "Идёт подсчёт файлов…": "Counting files…",
@@ -166,6 +168,44 @@ def files_word(n: int) -> str:
     if 2 <= n10 <= 4 and not 12 <= n100 <= 14:
         return "файла"
     return "файлов"
+
+
+# Classifier reasons are canonical RU data strings; the dialog translates
+# the known phrases for display only (the plan/report keep the canonical RU).
+_REASON_EN: list[tuple[str, str]] = [
+    ("карточные каталоги:", "card folders:"),
+    ("файловая система", "file system"),
+    ("съёмный внешний том", "removable external volume"),
+    ("типовое имя карты", "typical card name"),
+    (
+        "внутренний том (встроенный слот тоже так помечен)",
+        ("internal volume (the built-in slot is flagged that way too)"),
+    ),
+    ("APFS — картовые камеры так не пишут", "APFS — cameras do not write cards this way"),
+    ("большой том без карточной структуры", "large volume without card structure"),
+    ("в списке «никогда» (настройки)", "on the «never» list (settings)"),
+    ("в списке «всегда спрашивать»", "on the «always ask» list"),
+]
+
+
+def t_reason(text: str) -> str:
+    """Translate a classifier reason line for the active language."""
+    if _lang == "ru":
+        return text
+    out = text
+    for ru, en in _REASON_EN:
+        out = out.replace(ru, en)
+    return out
+
+
+def format_size(n: int) -> str:
+    """Human-readable size (84597518791 → 78.8 GB)."""
+    value = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} TB"
 
 
 __all__ = [

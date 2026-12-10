@@ -105,45 +105,66 @@ class CardDialog(QDialog):
     def __init__(self, mount: str, verdict: str, reasons: list[str], parent=None) -> None:  # noqa: ANN001
         super().__init__(parent)
         self._mount = mount
+        self._reasons = reasons
         self.setObjectName("cardDialog")
         self.setWindowTitle(t("MediaIngest — карта"))
-        self.setModal(True)
+        # Non-modal: the operator may switch language / enable the copy
+        # master / choose a root while the card offer stays on screen.
+        self.setModal(False)
         body = QVBoxLayout(self)
         body.setContentsMargins(16, 16, 16, 16)
         body.setSpacing(8)
 
-        title = QLabel(f"{t('Карта')} «{Path(mount).name}»", self)
-        title.setObjectName("cardTitle")
-        body.addWidget(title)
-        self._info = QLabel(t("Идёт подсчёт файлов…"), self)
+        self._title = QLabel(self)
+        self._title.setObjectName("cardTitle")
+        body.addWidget(self._title)
+        self._info = QLabel(self)
         self._info.setObjectName("meta")
         self._info.setWordWrap(True)
         body.addWidget(self._info)
-        why = QLabel("; ".join(reasons), self)
-        why.setObjectName("hint")
-        why.setWordWrap(True)
-        body.addWidget(why)
+        self._why = QLabel(self)
+        self._why.setObjectName("hint")
+        self._why.setWordWrap(True)
+        body.addWidget(self._why)
         self._hint = QLabel("", self)
         self._hint.setObjectName("meta")
         self._hint.setWordWrap(True)
         body.addWidget(self._hint)
 
-        plan_btn = QPushButton(t("План"), self)
-        plan_btn.clicked.connect(self.plan_requested.emit)
-        self._copy_btn = QPushButton(t("Копировать"), self)
+        self._plan_btn = QPushButton(self)
+        self._plan_btn.clicked.connect(self.plan_requested.emit)
+        self._copy_btn = QPushButton(self)
         self._copy_btn.setProperty("accent", True)
         self._copy_btn.clicked.connect(self.copy_requested.emit)
-        skip_btn = QPushButton(t("Пропустить"), self)
-        skip_btn.clicked.connect(self.skip_requested.emit)
-        never_btn = QPushButton(t("Никогда не предлагать"), self)
-        never_btn.clicked.connect(self.never_requested.emit)
-        body.addWidget(plan_btn)
+        self._skip_btn = QPushButton(self)
+        self._skip_btn.clicked.connect(self.skip_requested.emit)
+        self._never_btn = QPushButton(self)
+        self._never_btn.clicked.connect(self.never_requested.emit)
+        body.addWidget(self._plan_btn)
         body.addWidget(self._copy_btn)
-        body.addWidget(skip_btn)
-        body.addWidget(never_btn)
+        body.addWidget(self._skip_btn)
+        body.addWidget(self._never_btn)
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language (called on the language switch)."""
+        from .i18n import t_reason
+
+        self.setWindowTitle(t("MediaIngest — карта"))
+        self._title.setText(f"{t('Карта')} «{Path(self._mount).name}»")
+        self._why.setText(t_reason("; ".join(self._reasons)))
+        self._plan_btn.setText(t("План"))
+        self._copy_btn.setText(t("Копировать"))
+        self._skip_btn.setText(t("Пропустить"))
+        self._never_btn.setText(t("Никогда не предлагать"))
+        self._hint.setText(
+            "" if self._copy_btn.isEnabled() else t("Мастер «Копировать» выключен — включите его в опциях")
+        )
 
     def set_summary(self, files: int, bytes_total: int) -> None:
-        self._info.setText(f"{files} {files_word(files)} · {bytes_total} B")
+        from .i18n import format_size
+
+        self._info.setText(f"{files} {files_word(files)} · {format_size(bytes_total)}")
 
     def set_copy_enabled(self, enabled: bool) -> None:
         self._copy_btn.setEnabled(enabled)

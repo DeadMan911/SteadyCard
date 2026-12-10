@@ -85,6 +85,8 @@ UI_STRINGS: tuple[str, ...] = (
     "Копировать",
     "Отчёт",
     "Отмена",
+    "План",
+    "Пропустить",
     "Готово",
     "Сканирование…",
     "Копирование…",
@@ -588,6 +590,8 @@ class MainWindow(QMainWindow):
         self._save_settings()
         i18n.set_language(mode)
         self._retranslate()
+        if self._dialog is not None:
+            self._dialog.retranslate()
 
     def _save_settings(self) -> None:
         self._settings.save(self._store or make_settings())
