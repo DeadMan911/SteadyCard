@@ -154,15 +154,25 @@ def gamma_short_token(label: str | None) -> str:
     """Short lowercase gamma token: vendor wording → owner-style slug.
 
     Proven mappings live in ``_GAMMA_SHORT`` (S-Log3 → slog3, D-Log → dlog,
-    Rec.2100 HLG → hlg, …); any other proven vendor label slugs generically.
-    No label → ``unknown`` (never guessed from filenames).
+    Rec.2100 HLG → hlg, …); BMD wording gets short tokens (D15:
+    «Blackmagic Design Film Gen 5» → ``bmdfilm5``); any other proven vendor
+    label slugs generically.  No label → ``unknown`` (never guessed from
+    filenames).
     """
     if not label:
         return "unknown"
+    bmd = _BMD_GAMMA_RE.fullmatch(label.strip())
+    if bmd:
+        return f"bmd{bmd.group(1).lower()}{bmd.group(3) or ''}"
     short = _GAMMA_SHORT.get(label.strip())
     if short:
         return short
     return _slug(label) or "unknown"
+
+
+_BMD_GAMMA_RE: Final = re.compile(
+    r"^Blackmagic Design (Film|Video|Extended Video|Broadcast Film)( Gen (\d+))?$", re.IGNORECASE
+)
 
 
 _GAMMA_SHORT: Final[dict[str, str]] = {
@@ -183,9 +193,12 @@ _GAMMA_SHORT: Final[dict[str, str]] = {
 def model_token(model: str | None) -> str:
     """Short lowercase model token from metadata (``Pocket 4P`` → ``pocket4p``).
 
-    Sony marketing aliases (live-verified pattern, owner archive style):
-    ``ILCE-7SM3`` → ``a7s3``, ``ILME-FX3`` → ``fx3``.  Aliases affect the
-    folder token only — device identity (:class:`DeviceKey`) keeps the full
+    Proven aliases (owner archive / live cards, 2026-12-10): Sony
+    ``ILCE-7SM3`` → ``a7s3``, ``ILME-FX3`` → ``fx3``, Zoom ``ZOOM F3`` →
+    ``f3``, Panasonic ``DC-GH7`` → ``gh7``, Blackmagic ``Blackmagic Pocket
+    Cinema Camera 4K`` → ``bmpcc4k`` (owner decision D15 — «pocket4k»
+    rejected: confused with DJI Osmo Pocket).  Aliases affect the folder
+    token only — device identity (:class:`DeviceKey`) keeps the full
     metadata string, so grouping/serial logic never changes.
     """
     if not model:
@@ -194,6 +207,7 @@ def model_token(model: str | None) -> str:
     aliased = _FX_MODEL_ALIAS_RE.sub(lambda m: f"fx{m.group(1)}", aliased)
     aliased = _ZOOM_MODEL_ALIAS_RE.sub("", aliased)  # live 2026-12-10: "ZOOM F3" → f3
     aliased = _PANA_MODEL_ALIAS_RE.sub("", aliased)  # live 2026-12-10: "DC-GH7" → gh7
+    aliased = _BMD_MODEL_ALIAS_RE.sub(lambda m: f"bmpcc{m.group(1)}{(m.group(2) or '').lower()}", aliased)
     return _slug(aliased) or "unknown"
 
 
@@ -201,6 +215,7 @@ _MODEL_ALIAS_RE: Final = re.compile(r"^ILCE-7SM(\d)$", re.IGNORECASE)
 _FX_MODEL_ALIAS_RE: Final = re.compile(r"^ILME-FX(\d+)$", re.IGNORECASE)
 _ZOOM_MODEL_ALIAS_RE: Final = re.compile(r"^ZOOM\s+", re.IGNORECASE)
 _PANA_MODEL_ALIAS_RE: Final = re.compile(r"^DC-", re.IGNORECASE)
+_BMD_MODEL_ALIAS_RE: Final = re.compile(r"^Blackmagic Pocket Cinema Camera (\d+K)( Pro)?$", re.IGNORECASE)
 
 
 def folder_name(profile: FileProfile, number: int) -> str:

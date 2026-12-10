@@ -136,6 +136,20 @@ def test_model_token_vendor_prefix_aliases() -> None:
     assert model_token("DC-S5M2") == "s5m2"
 
 
+def test_model_token_bmd_alias_d15() -> None:
+    """D15 (owner): BMPCC 4K → bmpcc4k; «pocket4k» rejected (DJI Osmo Pocket)."""
+    assert model_token("Blackmagic Pocket Cinema Camera 4K") == "bmpcc4k"
+    assert model_token("Blackmagic Pocket Cinema Camera 6K Pro") == "bmpcc6kpro"
+    assert model_token("Blackmagic URSA Mini Pro 12K") == "blackmagicursaminipro12k"  # pattern-free
+
+
+def test_gamma_short_token_bmd_d15() -> None:
+    """D15: BMD gamma wording → short tokens (live BMPCC 4K archive)."""
+    assert gamma_short_token("Blackmagic Design Film Gen 5") == "bmdfilm5"
+    assert gamma_short_token("Blackmagic Design Video") == "bmdvideo"
+    assert gamma_short_token("Blackmagic Design Film") == "bmdfilm"
+
+
 # ---- D9 rendering (owner hand-style, live archive /Volumes/Sources/!2026) --
 
 

@@ -141,7 +141,7 @@ def test_braw_probe(tmp_path: Path) -> None:
     assert result.gamma_source == "braw-slate"
     from mediaingest.naming import folder_name
 
-    assert folder_name(profile, 1) == "cam1 blackmagicpocketcinemacamera4k blackmagicdesignfilmgen5 unknown"
+    assert folder_name(profile, 1) == "cam1 bmpcc4k bmdfilm5 unknown"
 
 
 def test_sony_sidecar_identity_from_live_layout(tmp_path: Path) -> None:
