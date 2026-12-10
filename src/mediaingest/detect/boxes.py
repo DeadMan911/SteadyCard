@@ -1,5 +1,5 @@
-"""Vendored from resolve-color-setup commit 3fe0d94
-(`src/colorsetup/detect/boxes.py`, synced by tools/sync_core.py).
+"""Vendored from resolve-color-setup commit de885dc
+(`src/steadycolor/detect/boxes.py`, synced by tools/sync_core.py).
 """
 
 from __future__ import annotations

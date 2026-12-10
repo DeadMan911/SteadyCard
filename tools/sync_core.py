@@ -62,14 +62,14 @@ def main() -> int:
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     src_root: Path = args.src
-    src_dir = src_root / "src" / "colorsetup" / "detect"
+    src_dir = src_root / "src" / "steadycolor" / "detect"
     if not src_dir.is_dir():
         print(f"источник не найден: {src_dir}", file=sys.stderr)
         return 2
     commit = _head_commit(src_root)
     drift = 0
     for name in DETECT_FILES:
-        rel_src = f"src/colorsetup/detect/{name}"
+        rel_src = f"src/steadycolor/detect/{name}"
         src_text = (src_dir / name).read_text(encoding="utf-8")
         dst_path = ROOT / "src" / "mediaingest" / "detect" / name
         if args.check:
