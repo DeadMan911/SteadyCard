@@ -26,6 +26,10 @@ _en: dict[str, str] = {
         "Which vendors to look for in file metadata; a disabled family yields an honest unknown"
     ),
     "Производители камер": "Camera manufacturers",
+    "Никогда не предлагать": "Never offer",
+    "Вотчер карт": "Card watcher",
+    "MediaIngest — карта": "MediaIngest — card",
+    "Идёт подсчёт файлов…": "Counting files…",
     " (нужен образец)": " (needs a sample)",
     "Детектор ждёт живой образец камеры — до него честный unknown": (
         "The detector awaits a live camera sample — until then, honest unknown"

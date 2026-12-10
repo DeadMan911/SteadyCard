@@ -35,12 +35,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..copyplan import CopyPlan, PlanEntry, build_plan, execute_copy
+from ..copyplan import MEDIA_SUFFIXES, CopyPlan, PlanEntry, build_plan, execute_copy
 from ..families import FAMILIES, FamilyStatus
 from ..headers import default_families
 from . import i18n
 from .settings import GuiSettings, make_settings
 from .theme import SUCCESS, TEXT_FAINT
+from .watcher_gui import CardDialog, WatcherThread
 
 __all__ = ["MainWindow", "WorkerThread", "default_root_name"]
 
@@ -54,6 +55,10 @@ UI_STRINGS: tuple[str, ...] = (
     "Карта памяти — откуда копировать",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown",
     "Производители камер",
+    "Никогда не предлагать",
+    "Вотчер карт",
+    "MediaIngest — карта",
+    "Идёт подсчёт файлов…",
     " (нужен образец)",
     "Детектор ждёт живой образец камеры — до него честный unknown",
     "Фильтр даты аудио",
@@ -201,6 +206,9 @@ class MainWindow(QMainWindow):
         self._root_locked = False
         self._plan: CopyPlan | None = None
         self._worker: WorkerThread | None = None
+        self._watcher: WatcherThread | None = None
+        self._dialog: CardDialog | None = None
+        self._queue: list[str] = []
         i18n.set_language(self._settings.language)
         self.setObjectName("mainWindow")
         self._build_ui()
@@ -208,6 +216,8 @@ class MainWindow(QMainWindow):
             self._choose_root(Path(root_dir), lock=True)
         self._retranslate()
         self.resize(1100, self._fit_height())
+        if self._settings.watch_enabled:
+            self._start_watcher()
 
     def _fit_height(self) -> int:
         """Startup height fits the whole options card (owner request 2026-12-10)."""
@@ -281,6 +291,11 @@ class MainWindow(QMainWindow):
         self._proxy_hint.setObjectName("meta")
         self._proxy_hint.setWordWrap(True)
         body.addWidget(self._proxy_hint)
+
+        self._watcher_check = QCheckBox(i18n.t("Вотчер карт"), card)
+        self._watcher_check.setChecked(self._settings.watch_enabled)
+        self._watcher_check.toggled.connect(self._on_watcher_toggled)
+        body.addWidget(self._watcher_check)
 
         families_caption = QLabel(i18n.t("Производители камер"), card)
         families_caption.setObjectName("cardTitle")
@@ -457,6 +472,105 @@ class MainWindow(QMainWindow):
         if not self._settings.copy_proxy:
             return "off"
         return "resolve" if self._settings.proxy_resolve else "sub"
+
+    def _on_watcher_toggled(self, checked: bool) -> None:
+        self._settings.watch_enabled = checked
+        self._save_settings()
+        if checked:
+            self._start_watcher()
+        else:
+            self._stop_watcher()
+
+    def _start_watcher(self) -> None:
+        if self._watcher is not None and self._watcher.isRunning():
+            return
+        watcher: WatcherThread = WatcherThread()
+        self._watcher = watcher
+        watcher.volume_offered.connect(self._on_volume_offered)
+        watcher.start()
+
+    def _stop_watcher(self) -> None:
+        if self._watcher is not None:
+            self._watcher.stop()
+            self._watcher.wait(2500)
+            self._watcher = None
+
+    def _on_volume_offered(self, mount: str, verdict: str, reasons: list) -> None:  # noqa: ANN001
+        name = Path(mount).name.strip().lower()
+        if name in self._never_set():
+            return
+        if self._dialog is not None and self._dialog.isVisible():
+            self._queue.append(mount)
+            return
+        self._show_card_dialog(mount, verdict, reasons)
+
+    def _never_set(self) -> set[str]:
+        return {n.strip().lower() for n in self._settings.never_volumes.split(",") if n.strip()}
+
+    def _show_card_dialog(self, mount: str, verdict: str, reasons: list) -> None:  # noqa: ANN001
+        from .watcher_gui import CardDialog
+
+        dialog = CardDialog(mount, verdict, reasons, parent=self)
+        dialog.set_copy_enabled(self._settings.copy_enabled and self._root is not None)
+        dialog.plan_requested.connect(lambda: self._on_dialog_plan(dialog))
+        dialog.copy_requested.connect(lambda: self._on_dialog_copy(dialog))
+        dialog.skip_requested.connect(lambda: self._close_dialog_next())
+        dialog.never_requested.connect(lambda: self._on_dialog_never(dialog))
+        self._dialog = dialog
+        dialog.show()
+        self._count_dialog_media(dialog)
+
+    def _count_dialog_media(self, dialog) -> None:  # noqa: ANN001
+        from .watcher_gui import media_file_count
+
+        mount = Path(dialog.mount)
+        files = media_file_count(mount)
+        if files == 0:
+            # card emptied meanwhile → close silently
+            self._close_dialog_next()
+            return
+        total = sum(
+            p.stat().st_size for p in mount.rglob("*") if p.is_file() and p.suffix.lower() in MEDIA_SUFFIXES
+        )
+        dialog.set_summary(files, total)
+
+    def _on_dialog_plan(self, dialog) -> None:  # noqa: ANN001
+        self._card_edit.setText(dialog.mount)
+        self._on_scan()
+        plan = self._plan
+        if plan is not None:
+            dialog.set_summary(
+                len(plan.entries),
+                sum(e.size for e in plan.copy_entries()),
+            )
+
+    def _on_dialog_copy(self, dialog) -> None:  # noqa: ANN001
+        if not self._settings.copy_enabled:
+            dialog.set_copy_enabled(False)
+            return
+        if self._root is None:
+            self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
+            return
+        self._card_edit.setText(dialog.mount)
+        self._close_dialog_next()
+        self._on_copy()
+
+    def _on_dialog_never(self, dialog) -> None:  # noqa: ANN001
+        name = Path(dialog.mount).name
+        current = [n for n in self._settings.never_volumes.split(",") if n.strip()]
+        if name not in current:
+            current.append(name)
+        self._settings.never_volumes = ",".join(current)
+        self._save_settings()
+        self._close_dialog_next()
+
+    def _close_dialog_next(self) -> None:
+        if self._dialog is not None:
+            self._dialog.accept()
+            self._dialog = None
+        if self._queue:
+            mount = self._queue.pop(0)
+            self._show_card_dialog(mount, "card", [])
 
     def _on_master_toggled(self, checked: bool) -> None:
         self._settings.copy_enabled = checked
@@ -657,4 +771,7 @@ class MainWindow(QMainWindow):
         if self._worker is not None and self._worker.isRunning():
             self._worker.cancel()
             self._worker.wait(2000)
+        self._stop_watcher()
+        if self._dialog is not None:
+            self._dialog.close()
         super().closeEvent(event)

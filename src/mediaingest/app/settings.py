@@ -29,6 +29,8 @@ class GuiSettings:
     root_path: str = ""
     copy_proxy: bool = False  # owner decision 2026-12-10: proxies stay unless enabled
     proxy_resolve: bool = False  # Resolve Studio layout (needs copy_proxy)
+    watch_enabled: bool = True  # M3: offer inserted cards via the dialog queue
+    never_volumes: str = ""  # comma-separated volume names for «never»
 
     # ---- persistence -----------------------------------------------------
     @classmethod
@@ -40,6 +42,8 @@ class GuiSettings:
             root_path=str(store.value("options/root_path", "") or ""),
             copy_proxy=bool(store.value("options/copy_proxy", False, type=bool)),
             proxy_resolve=bool(store.value("options/proxy_resolve", False, type=bool)),
+            watch_enabled=bool(store.value("options/watch_enabled", True, type=bool)),
+            never_volumes=str(store.value("options/never_volumes", "") or ""),
         )
 
     def save(self, store: QSettings | None = None) -> None:
@@ -50,4 +54,6 @@ class GuiSettings:
         store.setValue("options/root_path", self.root_path)
         store.setValue("options/copy_proxy", self.copy_proxy)
         store.setValue("options/proxy_resolve", self.proxy_resolve)
+        store.setValue("options/watch_enabled", self.watch_enabled)
+        store.setValue("options/never_volumes", self.never_volumes)
         store.sync()
