@@ -8,9 +8,44 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ### Планируется / Planned
 
-- **M2 (GUI v0.1):** окно в стилистике Paseo, выбор корня (новый или готовый, фиксация на сессию), превью плана, копирование с прогрессом, отчёт.
 - **M3 (вотчер карт):** обнаружение вставленных карт памяти (SD/CFexpress/…), исключение SSD, очередь диалогов по картам.
 - **M4 (упаковка):** hash-верификация копий (`--verify`/sha256), DMG `.app` с подписью, полный цикл релиза после приёмки.
+
+### M2 — GUI v0.1 (2026-12-10)
+
+#### RU
+
+- **Окно одной страницей в теме Paseo:** карточка корня сессии («Создать…» с
+  дефолтом имени `YYYY.MM.DD` — решение владельца — / «Выбрать…», после
+  выбора корень заблокирован до перезапуска), мастер «Копировать» ВЫКЛ по
+  умолчанию, семейства детекта чекбоксами, фильтр даты аудио, язык
+  system/ru/en, таблица плана (файл · устройство · папка · действие/причина),
+  статус-бар, кнопки «Сканировать»/«Копировать»/«Отчёт».
+- **Фоновый QThread-воркер:** проба/план и копирование вне GUI-потока,
+  прогресс по файлам, отмена между файлами (ledger остаётся честным).
+- **GUI↔CLI на одном ядре** `copyplan` — без дублирования логики.
+- **Полный EN-оверлей** с тестом полноты (все канонические строки GUI).
+- **Offscreen self-test:** 10 GUI-тестов, скриншот в тёмной теме
+  `reports/gui/m2_window.png`.
+- **Формат папок D9** (решение владельца после приёмки M1): `cam1 a7s3 slog3 4K`,
+  `rec1 f3 32bit`; пост-обработка аудио вне MediaIngest (D10).
+
+#### EN
+
+- **One-page window in the Paseo theme:** session root card ("Create…" with
+  the `YYYY.MM.DD` default name — owner decision — / "Choose…"; the root
+  locks until restart), copy master switch off by default, detect-family
+  checkboxes, audio date filter, system/ru/en language, plan table
+  (file · device · folder · action/reason), status bar, Scan/Copy/Report
+  buttons.
+- **Background QThread worker:** probe/plan and copying off the GUI thread,
+  per-file progress, cancellation between files (ledger stays honest).
+- **GUI↔CLI on one core** (`copyplan`) — no duplicated logic.
+- **Full EN overlay** with a completeness test (every canonical GUI string).
+- **Offscreen self-test:** 10 GUI tests, dark-theme screenshot
+  `reports/gui/m2_window.png`.
+- **Folder format D9** (owner decision after M1 acceptance): `cam1 a7s3 slog3 4K`,
+  `rec1 f3 32bit`; audio post-processing out of scope (D10).
 
 ## [0.1.0-dev] — 2026-12-10
 
