@@ -1,11 +1,12 @@
 """SteadyCard main window (M2): one page in the Paseo visual language.
 
-Layout (D25 owner revision): left options card (card selection on top,
-detect families, optional audio date filter, language, «О приложении» in
-the footer), right panel — top row session root («Создать…»/«Выбрать…»,
-locked state) + «Отчёт», then «Сканировать»/«Копировать» with the
-always-visible progress bar, then the plan table
-(файл · устройство · папка · действие/причина).  Probing and copying run
+Layout (D25/D26 owner revision, three panels): left options card (card
+selection on top, detect families, optional audio date filter, language,
+«О приложении» in the footer); middle window — «Сканировать»/«Копировать»
+with the always-visible progress bar on top, then the plan table
+(файл · устройство · папка · действие/причина); right panel — session
+root («Создать…»/«Выбрать…», locked state) on top, then «Отчёт», status
+at the bottom.  Probing and copying run
 in a background :class:`WorkerThread`; copying can be cancelled between
 files.  The session root locks after the first choice — a new choice needs
 an app restart (safety contract, ARCHITECTURE §1.4).
@@ -295,25 +296,27 @@ class MainWindow(QMainWindow):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(self._build_options_card())
         layout.addWidget(scroll, 0)
-        # D25 (owner layout): right panel top = destination (session root)
-        # + report; below it the Scan/Copy actions with the always-visible
-        # progress bar; then the plan caption and the table.
-        right = QWidget(central)
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(6)
-        right_layout.addWidget(self._build_root_block(right))
-        right_layout.addWidget(self._build_actions_block(right))
-        self._plan_caption = QLabel(i18n.t("План не построен"), right)
+        # D25/D26 (owner layout, three panels):
+        #   left   — options card, card selection on top;
+        #   middle — Scan/Copy + always-visible progress bar on top, then
+        #            the plan caption and the plan table;
+        #   right  — destination (session root) on top, then «Отчёт»,
+        #            status at the bottom.
+        middle = QWidget(central)
+        middle_layout = QVBoxLayout(middle)
+        middle_layout.setContentsMargins(0, 0, 0, 0)
+        middle_layout.setSpacing(6)
+        middle_layout.addWidget(self._build_actions_block(middle))
+        self._plan_caption = QLabel(i18n.t("План не построен"), middle)
         self._plan_caption.setObjectName("meta")
-        right_layout.addWidget(self._plan_caption)
-        right_layout.addWidget(self._build_table(), 1)
-        layout.addWidget(right, 1)
+        middle_layout.addWidget(self._plan_caption)
+        middle_layout.addWidget(self._build_table(), 1)
+        layout.addWidget(middle, 1)
+        layout.addWidget(self._build_right_panel(central), 0)
 
     def _build_root_block(self, parent: QWidget) -> QWidget:
-        """Destination (session root) block, top of the right panel (D25);
-        the report button sits in the same row. Layout moved here from the
-        left options card by the owner."""
+        """Destination (session root) block, top of the right panel (D26 —
+        restored as its own panel; «Отчёт» sits right below it)."""
         block = QWidget(parent)
         body = QVBoxLayout(block)
         body.setContentsMargins(0, 0, 0, 0)
@@ -334,15 +337,7 @@ class MainWindow(QMainWindow):
         self._choose_root_btn = QPushButton(i18n.t("Выбрать…"), block)
         self._create_root_btn.clicked.connect(self._on_create_root)
         self._choose_root_btn.clicked.connect(self._on_choose_root)
-        self._report_btn = QPushButton(i18n.t("Отчёт"), block)
-        self._report_btn.clicked.connect(self._on_report)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(8)
-        buttons.addWidget(self._create_root_btn)
-        buttons.addWidget(self._choose_root_btn)
-        buttons.addStretch(1)
-        buttons.addWidget(self._report_btn)
-        body.addLayout(buttons)
+        body.addLayout(_row(self._create_root_btn, self._choose_root_btn, stretch_last=False))
         return block
 
     def _build_options_card(self) -> QFrame:
@@ -439,9 +434,9 @@ class MainWindow(QMainWindow):
         return self._table
 
     def _build_actions_block(self, parent: QWidget) -> QWidget:
-        """Scan/Copy buttons above the plan table, progress bar under them
-        (D25, owner layout — like «Анализ» in SteadyTakes). The bar is
-        always visible; it is disabled while no process is running."""
+        """Scan/Copy buttons at the top of the middle window, progress bar
+        under them (D25/D26, owner layout — like «Анализ» in SteadyTakes).
+        The bar is always visible; disabled while no process is running."""
         block = QWidget(parent)
         body = QVBoxLayout(block)
         body.setContentsMargins(0, 0, 0, 0)
@@ -458,11 +453,26 @@ class MainWindow(QMainWindow):
         self._progress = QProgressBar(block)
         self._progress.setEnabled(False)  # visible but inactive when idle (D25)
         body.addWidget(self._progress)
-        self._status = QLabel(i18n.t("Готово"), block)
+        return block
+
+    def _build_right_panel(self, parent: QWidget) -> QFrame:
+        """Right panel (restored, D26): destination on top, then «Отчёт»;
+        status text pinned to the bottom as before."""
+        column = QFrame(parent)
+        column.setObjectName("card")
+        body = QVBoxLayout(column)
+        body.setContentsMargins(16, 16, 16, 16)
+        body.setSpacing(8)
+        body.addWidget(self._build_root_block(column))
+        self._report_btn = QPushButton(i18n.t("Отчёт"), column)
+        self._report_btn.clicked.connect(self._on_report)
+        body.addWidget(self._report_btn)
+        body.addStretch(1)
+        self._status = QLabel(i18n.t("Готово"), column)
         self._status.setObjectName("statusText")
         self._status.setWordWrap(True)
         body.addWidget(self._status)
-        return block
+        return column
 
     # ---- behaviors ---------------------------------------------------------
 

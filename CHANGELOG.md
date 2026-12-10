@@ -45,6 +45,12 @@ versions match GitHub releases (tags). Every release updates this file.
   layout: card choice top-left, root + Report top-right, Scan/Copy above
   the table, progress bar always visible (inactive when idle); “About”
   button and the same About window as in SteadyTakes (D25).
+- **RU:** исправление раскладки (D26): возвращена правая панель — теперь три
+  панели: слева выбор карты, в середине «Сканировать»/«Копировать» с полосой
+  прогресса над таблицей, справа вверху назначение (корень), затем «Отчёт».
+- **EN:** layout correction (D26): the right panel is restored — three
+  panels now: card choice left, Scan/Copy with progress bar above the
+  table in the middle, destination (root) then Report in the right panel.
 
 ### M2 — GUI v0.1 (2026-12-10)
 
