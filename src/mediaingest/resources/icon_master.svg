@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3038"/>
+      <stop offset="1" stop-color="#1a1d22"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2f4f9"/>
+      <stop offset="1" stop-color="#d9dde6"/>
+    </linearGradient>
+    <linearGradient id="folder" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5a6478"/>
+      <stop offset="1" stop-color="#3f4757"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+
+  <!-- SD card: classic clipped top-right corner -->
+  <path d="M180 280 H360 L420 340 V760 H180 Z" fill="url(#card)"/>
+  <!-- card label stripe -->
+  <rect x="220" y="330" width="160" height="110" rx="14" fill="#3f4757"/>
+
+  <!-- ingest arrow -->
+  <path d="M452 520 H604" fill="none" stroke="#4ac46f" stroke-width="52"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M560 452 L628 520 L560 588" fill="none" stroke="#4ac46f" stroke-width="52"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- destination folder -->
+  <path d="M632 740 V452 Q632 432 652 432 H744 Q764 432 772 448 L784 472 H884 Q912 472 912 500 V740 Q912 760 892 760 H652 Q632 760 632 740 Z"
+        fill="url(#folder)"/>
+</svg>

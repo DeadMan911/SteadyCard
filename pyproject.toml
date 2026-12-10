@@ -27,6 +27,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+mediaingest = ["resources/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["slow: live-card or heavy checks (deselected by default in CI loop)"]
