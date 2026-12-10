@@ -79,6 +79,13 @@ versions match GitHub releases (tags). Every release updates this file.
   with no filled strips, spacing added between blocks, camera-family
   checkboxes moved to a “Settings” page (flat sidebar toggle + centre
   page), sidebar buttons are flat nav rows like SteadyTakes.
+- **RU:** язык интерфейса — внизу правой панели; сверка копий там же,
+  секцией «Сверка копий» с взаимоисключающими пунктами sha256 / только
+  размер; над «Источник»/«Назначение» больше воздуха сверху (D32).
+- **EN:** interface language moved to the bottom of the right panel; copy
+  verification there too, as a “Copy verification” section with mutually
+  exclusive sha256 / size-only options; more air above Source/Destination
+  headings (D32).
 
 ### M2 — GUI v0.1 (2026-12-10)
 

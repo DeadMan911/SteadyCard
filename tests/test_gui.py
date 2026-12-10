@@ -63,7 +63,9 @@ def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # no
     assert window._watcher is None  # watcher thread is not started (D25)
     # D29: SteadyTakes element styling hooks
     assert window._about_btn.property("nav") is True
-    assert window._verify_hashes.property("exclude") is True
+    # D32: copy verification lives in the right panel as exclusive radios
+    assert window._verify_size_radio.isChecked()  # size-only by default (M4)
+    assert not window._verify_sha_radio.isChecked()
     assert window._scan_btn.minimumHeight() == 38
     assert window._copy_btn.minimumHeight() == 38
     assert window._progress.minimumHeight() == 16
@@ -76,10 +78,17 @@ def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # no
     assert window._main_stack.currentIndex() == 1
     window._settings_toggle.click()
     assert window._main_stack.currentIndex() == 0
-    assert not window._verify_hashes.isChecked()  # sha256 verify off by default (M4)
-    window._verify_hashes.setChecked(True)
-    assert window._settings.verify_hashes is True  # toggle persists to settings
-    window._verify_hashes.setChecked(False)
+    assert window._settings.verify_hashes is False  # sha256 off by default (M4)
+    assert window.isAncestorOf(window._verify_sha_radio)
+    assert not window._sidebar_body.isAncestorOf(window._verify_sha_radio)
+    assert window._right_panel.isAncestorOf(window._verify_sha_radio)
+    assert window._right_panel.isAncestorOf(window._language_combo)  # D32: bottom-right
+    window._verify_sha_radio.setChecked(True)
+    assert window._settings.verify_hashes is True  # radio persists to settings
+    assert not window._verify_size_radio.isChecked()  # mutually exclusive (D32)
+    window._verify_size_radio.setChecked(True)
+    assert window._settings.verify_hashes is False
+    assert not window._verify_sha_radio.isChecked()
     # both READY families are offered as checkboxes
     assert {"sony", "dji", "panasonic", "bmd", "colr"} <= set(window._family_checks)
     window.close()

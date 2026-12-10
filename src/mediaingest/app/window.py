@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QStackedWidget,
     QTableWidget,
@@ -84,6 +85,8 @@ UI_STRINGS: tuple[str, ...] = (
     "Прокси (камеры)",
     "Переносить Proxy",
     "Проверять sha256 копий",
+    "Сверка копий",
+    "Проверять только размер",
     "Формат DaVinci Resolve Studio",
     "Прокси остаются на карте",
     "Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)",
@@ -375,7 +378,7 @@ class MainWindow(QMainWindow):
         card.setObjectName("sidebarBody")
         self._sidebar_body = card
         body = QVBoxLayout(card)
-        body.setContentsMargins(12, 12, 12, 8)
+        body.setContentsMargins(12, 24, 12, 8)  # D32: more air above «ИСТОЧНИК»
         body.setSpacing(6)
 
         # D25/D27 (owner layout): «ИСТОЧНИК» first, at the top of the left
@@ -414,12 +417,7 @@ class MainWindow(QMainWindow):
         self._proxy_resolve.setEnabled(self._settings.copy_proxy)
         self._proxy_resolve.toggled.connect(self._on_proxy_resolve_toggled)
         proxy_lay.addWidget(self._proxy_resolve)
-
-        self._verify_hashes = QCheckBox(i18n.t("Проверять sha256 копий"), proxy_box)
-        self._verify_hashes.setProperty("exclude", True)
-        self._verify_hashes.setChecked(self._settings.verify_hashes)
-        self._verify_hashes.toggled.connect(self._on_verify_toggled)
-        proxy_lay.addWidget(self._verify_hashes)
+        # D32: copy verification moved to the right panel («Сверка копий»).
         body.addWidget(proxy_box)
 
         # D31: camera-family checkboxes moved to the «Настройки» page
@@ -439,16 +437,7 @@ class MainWindow(QMainWindow):
         self._date_edit.setPlaceholderText("YYYY-MM-DD")
         body.addWidget(self._date_edit)
 
-        body.addSpacing(10)
-        self._language_caption = QLabel(i18n.t("Язык интерфейса"), card)
-        self._language_caption.setObjectName("cardTitle")
-        body.addWidget(self._language_caption)
-        self._language_combo = QComboBox(card)
-        for mode, label in i18n.LANGUAGES:
-            self._language_combo.addItem(i18n.t(label), mode)
-        self._language_combo.setCurrentIndex(max(self._language_combo.findData(self._settings.language), 0))
-        self._language_combo.currentIndexChanged.connect(self._on_language_changed)
-        body.addWidget(self._language_combo)
+        # D32: «Язык интерфейса» moved to the bottom of the right panel.
 
         # D31: SteadyTakes settings toggle — a flat checkable nav row that
         # swaps the centre stack to the «Настройки» page (camera families).
@@ -595,15 +584,38 @@ class MainWindow(QMainWindow):
 
     def _build_right_panel(self, parent: QWidget) -> QFrame:
         """Right panel (D26 restored, D30 restyled as SteadyTakes
-        ``#sidebarRight``): «НАЗНАЧЕНИЕ» block on top, then «Отчёт» as a
-        flat nav row (like SteadyTakes export rows); status at the bottom."""
+        ``#sidebarRight``): «НАЗНАЧЕНИЕ» block on top, then «Сверка копий»
+        (D32: two mutually exclusive radios — sha256 or size only), the
+        «Отчёт» flat nav row, and «Язык интерфейса» pinned at the bottom
+        above the status text (D32)."""
         column = QFrame(parent)
         column.setObjectName("sidebarRight")
+        self._right_panel = column
         column.setFixedWidth(246)
         body = QVBoxLayout(column)
-        body.setContentsMargins(12, 12, 12, 8)
+        body.setContentsMargins(12, 24, 12, 8)  # D32: more air above «НАЗНАЧЕНИЕ»
         body.setSpacing(6)
         body.addWidget(self._build_root_block(column))
+
+        body.addSpacing(10)
+        self._verify_caption = QLabel(i18n.t("Сверка копий"), column)
+        self._verify_caption.setObjectName("cardTitle")
+        body.addWidget(self._verify_caption)
+        verify_box = QWidget(column)
+        verify_box.setObjectName("sidebarBody")
+        verify_box.setStyleSheet("background: none;")
+        verify_lay = QVBoxLayout(verify_box)
+        verify_lay.setContentsMargins(0, 2, 0, 2)
+        verify_lay.setSpacing(2)
+        self._verify_sha_radio = QRadioButton(i18n.t("Проверять sha256 копий"), verify_box)
+        self._verify_sha_radio.setChecked(self._settings.verify_hashes)
+        self._verify_sha_radio.toggled.connect(self._on_verify_sha_toggled)
+        verify_lay.addWidget(self._verify_sha_radio)
+        self._verify_size_radio = QRadioButton(i18n.t("Проверять только размер"), verify_box)
+        self._verify_size_radio.setChecked(not self._settings.verify_hashes)
+        verify_lay.addWidget(self._verify_size_radio)
+        body.addWidget(verify_box)
+
         body.addSpacing(8)  # D31: air before the «Отчёт» nav row
         self._report_btn = QPushButton(i18n.t("Отчёт"), column)
         self._report_btn.setProperty("nav", True)
@@ -611,6 +623,19 @@ class MainWindow(QMainWindow):
         self._report_btn.clicked.connect(self._on_report)
         body.addWidget(self._report_btn)
         body.addStretch(1)
+
+        # D32: language selector pinned to the bottom of the right panel.
+        body.addSpacing(10)
+        self._language_caption = QLabel(i18n.t("Язык интерфейса"), column)
+        self._language_caption.setObjectName("cardTitle")
+        body.addWidget(self._language_caption)
+        self._language_combo = QComboBox(column)
+        for mode, label in i18n.LANGUAGES:
+            self._language_combo.addItem(i18n.t(label), mode)
+        self._language_combo.setCurrentIndex(max(self._language_combo.findData(self._settings.language), 0))
+        self._language_combo.currentIndexChanged.connect(self._on_language_changed)
+        body.addWidget(self._language_combo)
+        body.addSpacing(10)
         self._status = QLabel(i18n.t("Готово"), column)
         self._status.setObjectName("statusText")
         self._status.setWordWrap(True)
@@ -693,7 +718,8 @@ class MainWindow(QMainWindow):
             text = i18n.t("Прокси: соседняя папка «<папка> SUB», имена без изменений")
         self._proxy_caption.setToolTip(text)
 
-    def _on_verify_toggled(self, checked: bool) -> None:
+    def _on_verify_sha_toggled(self, checked: bool) -> None:
+        """D32: sha256 radio on -> verify_hashes; size radio on -> off."""
         self._settings.verify_hashes = checked
         self._save_settings()
 
@@ -1032,7 +1058,9 @@ class MainWindow(QMainWindow):
         self._proxy_caption.setText(i18n.t("Прокси (камеры)"))
         self._copy_proxy.setText(i18n.t("Переносить Proxy"))
         self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve Studio"))
-        self._verify_hashes.setText(i18n.t("Проверять sha256 копий"))
+        self._verify_caption.setText(i18n.t("Сверка копий"))
+        self._verify_sha_radio.setText(i18n.t("Проверять sha256 копий"))
+        self._verify_size_radio.setText(i18n.t("Проверять только размер"))
         self._card_caption.setText(i18n.t("ИСТОЧНИК"))
         self._root_caption.setText(i18n.t("НАЗНАЧЕНИЕ"))
         self._about_btn.setText(i18n.t("О приложении"))

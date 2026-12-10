@@ -73,6 +73,8 @@ _en: dict[str, str] = {
     "Прокси (камеры)": "Proxies (camera)",
     "Переносить Proxy": "Transfer proxies",
     "Проверять sha256 копий": "Verify copies with sha256",
+    "Сверка копий": "Copy verification",
+    "Проверять только размер": "Check size only",
     "Формат DaVinci Resolve Studio": "DaVinci Resolve Studio layout",
     "Прокси остаются на карте": "Proxies stay on the card",
     "Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)": (

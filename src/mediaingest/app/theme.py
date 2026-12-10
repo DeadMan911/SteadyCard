@@ -167,6 +167,24 @@ QWidget#sidebarBody QCheckBox, QFrame#card QCheckBox {{
     background-color: transparent;
 }}
 
+/* ---------- radio buttons (D32: mutually exclusive copy-verify modes) --- */
+QRadioButton {{
+    background: transparent; color: {TEXT_MUTED}; spacing: 10px; padding: 8px 0px;
+}}
+QRadioButton:hover {{ color: {TEXT}; }}
+QRadioButton:disabled {{ color: {TEXT_FAINT}; }}
+QRadioButton::indicator {{
+    width: 15px; height: 15px; border: 1px solid {BORDER_STRONG};
+    border-radius: 8px; background: {SURFACE};
+}}
+QRadioButton::indicator:hover {{ border-color: {ACCENT}; }}
+QRadioButton::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
+QRadioButton::indicator:disabled {{ border-color: {BORDER}; background: {SURFACE}; }}
+/* same no-strip rule as the checkboxes, for the right sidebar (D32) */
+QFrame#sidebarRight QRadioButton, QFrame#sidebarRight QCheckBox {{
+    background-color: transparent;
+}}
+
 /* ---------- inputs ---------- */
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
     background: {SURFACE}; border: 1px solid {BORDER}; border-radius: {RADIUS_CARD}px;
