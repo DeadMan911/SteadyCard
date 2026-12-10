@@ -29,6 +29,11 @@ versions match GitHub releases (tags). Every release updates this file.
   `reports/gui/m2_window.png`.
 - **Формат папок D9** (решение владельца после приёмки M1): `cam1 a7s3 slog3 4K`,
   `rec1 f3 32bit`; пост-обработка аудио вне MediaIngest (D10).
+- **D20 (поддержка будущих камер):** реестр производителей поверх канона
+  детекта; GoPro по официальной GPMF-спеке (vendor+модель, gamma честно
+  unknown), Nikon/Insta360/Canon/Fujifilm — «нужен образец» (чекбоксы
+  видны, отключены); `.insv`/`.insp` распознаются структурно; левая панель
+  GUI = производители, карточка опций с прокруткой.
 
 #### EN
 

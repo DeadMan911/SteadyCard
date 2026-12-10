@@ -217,7 +217,13 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(12)
         self.setCentralWidget(central)
-        layout.addWidget(self._build_options_card(), 0)
+        from PySide6.QtWidgets import QScrollArea
+
+        scroll = QScrollArea(central)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(self._build_options_card())
+        layout.addWidget(scroll, 0)
         layout.addWidget(self._build_table(), 1)
         layout.addWidget(self._build_actions_column(), 0)
 

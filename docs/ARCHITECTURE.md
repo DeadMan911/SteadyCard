@@ -274,6 +274,20 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
   (`sub` → `<папка> SUB`, `resolve` → `Proxy/<имя>.LRF`). Live-план
   карты Osmo 360: `cam1 osmo360 dlogm 8K` (18 OSV), `cam1 osmo360 dlogm
   4K` (1 MP4), `rec2 osmo360 16bit` (19 WAV), 19 LRF в skip-proxy.
+- D20 (решение владельца, 2026-12-10): поддержка будущих камер — реестр
+  ПРОИЗВОДИТЕЛЕЙ (GUI-чекбоксы = производители, а не модели) поверх
+  канона детекта без правки vendored-файлов:
+  - `mediaingest/families.py` — merged-реестр (canon + локальные
+    расширения), `sync_core --check` остаётся чистым;
+  - **GoPro** — детектор по официальной GPMF-спеке
+    (github.com/gopro/gpmf-spec, Apache-2.0): GPMF-трек `gpmd`, поле
+    `DVNM` = имя устройства (structure-only: vendor + модель, gamma
+    честно unknown до живого образца);
+  - **Nikon, Insta360, Canon, Fujifilm** — статус «нужен образец»:
+    чекбоксы видны и отключены, детект включится после живого файла;
+    `.insv`/`.insp` (Insta360) распознаются как видео-контейнеры
+    (структурно), идентичность — честный unknown.
+  Тесты: 104; GUI-скриншот обновлён (reports/gui/m2_window.png).
 
 Живые находки (карта Panasonic GH7 `/Volumes/LUMIX`, read-only, 2026-12-10):
 
