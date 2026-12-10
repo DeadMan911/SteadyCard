@@ -86,6 +86,17 @@ versions match GitHub releases (tags). Every release updates this file.
   verification there too, as a “Copy verification” section with mutually
   exclusive sha256 / size-only options; more air above Source/Destination
   headings (D32).
+- **RU:** прогресс починен (D33): полоса закрашивается по доле
+  скопированного из всего (раньше суммы >2 GiB переполнялись и полоса
+  бегала), таблица плана не пропадает при копировании и строка каждого
+  файла заливается по мере копирования, счётчики байтов из статуса убраны;
+  окно «поддержать разработку» теперь гарантированно появляется при
+  закрытии, в том числе по Cmd+Q.
+- **EN:** progress fixed (D33): the bar now fills by the copied/total byte
+  ratio (totals over 2 GiB used to overflow and the bar ran in busy mode),
+  the plan table no longer vanishes during copying and each file's row
+  fills as it copies, byte counters removed from the status line; the
+  support dialog is now guaranteed to appear on close, including Cmd+Q.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

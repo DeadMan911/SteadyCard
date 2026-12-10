@@ -147,14 +147,24 @@ def test_progress_bytes_updates_bar(qapp, store) -> None:  # noqa: ANN001
     assert not hasattr(window, "_options_card")  # no «Опции» card in SteadyTakes (D30)
     assert not window._progress.isHidden()  # D25: visible even when idle
     assert not window._progress.isEnabled()  # ...but inactive
-    window._on_progress_bytes(50, 100, "DJI_0001.MP4")
-    assert window._progress.maximum() == 100
-    assert window._progress.value() == 50
+    window._status.setText("Готово")
+    window._on_progress_bytes(50, 100, "DJI_0001.MP4", 25, 100, 0)
+    assert window._progress.maximum() == 1000  # D33: permille scale
+    assert window._progress.value() == 500
     assert window._progress.isEnabled()
-    assert "50 B" in window._status.text()
+    assert "50 B" not in window._status.text()  # D33: no counters bottom-right
+    # byte totals over 2 GiB must not overflow (the old Qt-int signal
+    # wrapped them negative and the bar stayed in busy mode)
+    window._on_progress_bytes(3_000_000_000, 6_000_000_000, "F.MP4", 1, 1, 0)
+    assert window._progress.value() == 500
+    # D33: the current file's table row fills gradually
+    window._todo_rows = [0]
+    window._on_progress_bytes(10, 100, "F.MP4", 25, 100, 0)
+    assert window._row_delegate.fraction(0) == 0.25
     window._set_busy(False)  # back to idle: inactive and reset
     assert not window._progress.isEnabled()
     assert window._progress.value() == 0
+    assert window._row_delegate.fraction(0) == 0.0
     window.close()
     i18n.set_language("system")
 
@@ -331,6 +341,20 @@ def test_donate_dialog_flow(qapp, tmp_path: Path, store) -> None:  # noqa: ANN00
     window.close()
     assert window._donate_asked is True
     assert window._settings.donate_thanked is False  # honor system, not yet
+    # D33: the offer is a real visible top-level window after the close
+    assert window._donate_dialog is not None and window._donate_dialog.isVisible()
+    window._donate_dialog.close()
+    # D33: Cmd+Q (Quit event, no closeEvent) is swallowed once for the
+    # offer; the next Quit passes through so the app can actually exit
+    from PySide6.QtCore import QEvent
+
+    window2 = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    assert window2.eventFilter(qapp, QEvent(QEvent.Type.Quit)) is True
+    assert window2._donate_asked is True
+    assert window2.eventFilter(qapp, QEvent(QEvent.Type.Quit)) is False
+    assert window2._donate_dialog is not None
+    window2._donate_dialog.close()
+    window2.close()
 
     i18n.set_language("en")
     captured: list[bool] = []

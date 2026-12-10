@@ -31,6 +31,10 @@ def _app_icon() -> QIcon | None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     app = QApplication(list(argv) if argv is not None else sys.argv)
+    # D33: the application quits from the main window's close path (after
+    # the donation offer, when shown) — not automatically with its last
+    # window, which used to kill the offer before it could be read.
+    app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("SteadyCard")
     app.setOrganizationName("SteadyCard")
     icon = _app_icon()

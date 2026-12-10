@@ -1,12 +1,13 @@
 """SteadyCard main window (M2): one page in the Paseo visual language.
 
-Layout (D25/D26/D30, three panels like SteadyTakes): left flat sidebar
-(«ИСТОЧНИК» block on top, detect families, audio date filter, language;
-pinned footer with brand + «О приложении» + version); middle window —
-«Сканировать»/«Копировать» with the always-visible progress bar on top,
-then the plan table (файл · устройство · папка · действие/причина); right
-flat sidebar («НАЗНАЧЕНИЕ» block on top, then «Отчёт», status at the
-bottom).  Probing and copying run
+Layout (D25/D26/D30–D33, three panels like SteadyTakes): left flat sidebar
+(«ИСТОЧНИК» block on top, proxy options, audio date filter, «Настройки»
+toggle; pinned footer with brand + «О приложении» + version); middle
+window — «Сканировать»/«Копировать» with the always-visible progress bar
+on top, then the plan table (файл · устройство · папка · действие/причина;
+camera families live on the «Настройки» page); right flat sidebar
+(«НАЗНАЧЕНИЕ» block on top, «Сверка копий» radios, «Отчёт», language at
+the bottom above the status text).  Probing and copying run
 in a background :class:`WorkerThread`; copying can be cancelled between
 files.  The session root locks after the first choice — a new choice needs
 an app restart (safety contract, ARCHITECTURE §1.4).
@@ -17,10 +18,12 @@ from __future__ import annotations
 import threading
 from datetime import date
 from pathlib import Path
+from typing import cast
 
-from PySide6.QtCore import Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QBrush, QCloseEvent, QColor, QDesktopServices
+from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QBrush, QCloseEvent, QColor, QDesktopServices, QPainter
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QFileDialog,
@@ -36,6 +39,8 @@ from PySide6.QtWidgets import (
     QRadioButton,
     QScrollArea,
     QStackedWidget,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -49,7 +54,7 @@ from . import i18n
 from .about_dialog import app_display_name, app_version
 from .donate import DonateDialog
 from .settings import GuiSettings, make_settings
-from .theme import SUCCESS, TEXT_FAINT
+from .theme import ACCENT, SUCCESS, TEXT_FAINT
 from .watcher_gui import CardDialog, WatcherThread
 
 # Strong references to parentless dialogs so they are not garbage-collected
@@ -140,11 +145,66 @@ def default_root_name() -> str:
     return date.today().strftime("%Y.%m.%d")
 
 
+class _RowProgressDelegate(QStyledItemDelegate):
+    """Per-file fill in the plan table (D33, owner): the row of the file
+    currently copying fills left-to-right like a progress bar, so the plan
+    stays visible and fills file by file instead of vanishing."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._fractions: dict[int, float] = {}
+
+    def set_fraction(self, row: int, fraction: float) -> None:
+        self._fractions[row] = max(0.0, min(1.0, fraction))
+
+    def fraction(self, row: int) -> float:
+        return self._fractions.get(row, 0.0)
+
+    def clear(self) -> None:
+        self._fractions.clear()
+
+    def paint(
+        self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex
+    ) -> None:
+        fraction = self._fractions.get(index.row(), 0.0)
+        if fraction > 0:
+            # Continuous across the row: fill the part of THIS cell that
+            # lies within the row-wide filled span (one alpha coat per cell,
+            # so cell backgrounds still show through evenly).
+            fill = QColor(ACCENT)
+            fill.setAlpha(110)
+            rect = option.rect
+            view = self.parent()
+            segment = rect
+            if isinstance(view, QTableWidget):
+                viewport_rect = view.viewport().rect()
+                filled_end = viewport_rect.x() + int(viewport_rect.width() * fraction)
+                segment = rect.intersected(rect.adjusted(0, 0, filled_end - rect.x() - rect.width(), 0))
+            else:
+                segment = rect.adjusted(0, 0, -int(rect.width() * (1.0 - fraction)), 0)
+            if not segment.isEmpty():
+                painter.save()
+                painter.fillRect(segment, fill)
+                painter.restore()
+        super().paint(painter, option, index)
+
+
+def _application() -> QApplication | None:
+    """The running QApplication with widget-level typing (D33)."""
+    instance = QApplication.instance()
+    return cast("QApplication", instance) if instance is not None else None
+
+
 class WorkerThread(QThread):
     """Background probe/copy; the GUI thread never blocks on disk work."""
 
-    progressed = Signal(int, int, str)  # done, total, current file name
-    progressed_bytes = Signal(int, int, str)  # cumulative bytes, grand total, current file
+    progressed = Signal(object, object, str)  # done, total, current file name
+    # D33: Python ints (object) — Qt int is 32-bit and byte totals overflow
+    # it (>2 GiB went negative, bar stuck busy). Payload: cumulative done,
+    # grand total, current file name, bytes done in current file, its size,
+    # its index in the copy todo list.
+    progressed_bytes = Signal(object, object, str, object, object, object)
+    plan_built = Signal(object)  # CopyPlan, as soon as it exists (D33)
     stage = Signal(str)
     confirm_requested = Signal(str, str, int, int)  # card name, root, files, bytes (D23)
     done_ok = Signal(object)  # CopyPlan (scan) | CopySummary (copy)
@@ -188,6 +248,7 @@ class WorkerThread(QThread):
                 date_filter=self._date_filter,
                 proxy_mode=self._proxy_mode,
             )
+            self.plan_built.emit(plan)  # D33: table fills before confirm/copy
             if self._root is None:
                 self.done_ok.emit(plan)
                 return
@@ -209,8 +270,17 @@ class WorkerThread(QThread):
             def progress(entry: PlanEntry) -> None:
                 self.progressed.emit(todo.index(entry) + 1, total, entry.source.name)
 
+            meta: dict[int, tuple[int, int, int]] = {}
+            before = 0
+            for idx, todo_entry in enumerate(todo):
+                meta[id(todo_entry)] = (idx, before, todo_entry.size)
+                before += todo_entry.size
+
             def progress_bytes(done: int, grand: int, entry: PlanEntry) -> None:
-                self.progressed_bytes.emit(done, grand, entry.source.name)
+                idx, entry_before, entry_size = meta.get(id(entry), (0, 0, entry.size))
+                self.progressed_bytes.emit(
+                    done, grand, entry.source.name, max(done - entry_before, 0), entry_size, idx
+                )
 
             summary = execute_copy(
                 plan,
@@ -272,6 +342,15 @@ class MainWindow(QMainWindow):
         self._summary_dialog: CardDialog | None = None  # awaiting plan numbers (D23 race fix)
         self._queue: list[str] = []
         self._donate_asked = False
+        self._donate_dialog: DonateDialog | None = None
+        self._todo_rows: list[int] = []  # D33: todo index -> plan table row
+        self._copy_row = -1  # D33: table row currently filling
+        self._byte_progress_seen = False
+        # D33: intercept Cmd+Q / Quit so the donation offer can appear before
+        # the app actually exits (a plain closeEvent never fires there).
+        app_instance = QApplication.instance()
+        if app_instance is not None:
+            app_instance.installEventFilter(self)
         i18n.set_language(self._settings.language)
         self.setObjectName("mainWindow")
         self._build_ui()
@@ -554,6 +633,8 @@ class MainWindow(QMainWindow):
         self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._table.setAlternatingRowColors(True)
         self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
+        self._row_delegate = _RowProgressDelegate(self._table)
+        self._table.setItemDelegate(self._row_delegate)  # D33: per-file fill
         return self._table
 
     def _build_actions_block(self, parent: QWidget) -> QWidget:
@@ -879,9 +960,17 @@ class MainWindow(QMainWindow):
 
     def _start_worker(self, card: Path, root: Path | None) -> None:
         self._set_busy(True)
-        # D23: never show a previous card's plan while a new one loads.
-        self._table.setRowCount(0)
-        self._plan_caption.setText(i18n.t("План не построен"))
+        # D33 (owner): the plan must NOT vanish while copying.  Keep the
+        # table when the same card is re-run; clear it only for a different
+        # card (D23's stale-plan concern), until plan_built refills it.
+        if self._plan is not None and self._plan.card != card:
+            self._plan = None
+            self._todo_rows = []
+            self._row_delegate.clear()
+            self._table.setRowCount(0)
+            self._plan_caption.setText(i18n.t("План не построен"))
+        self._byte_progress_seen = False
+        self._copy_row = -1
         self._worker = WorkerThread(
             card,
             root,
@@ -891,9 +980,11 @@ class MainWindow(QMainWindow):
             verify=self._settings.verify_hashes,
         )
         self._worker.stage.connect(self._status.setText)
+        self._worker.plan_built.connect(self._on_plan_built)
         self._worker.progressed.connect(self._on_progress)
         self._worker.progressed_bytes.connect(self._on_progress_bytes)
-        self._progress.setRange(0, 0)  # indeterminate until byte totals arrive
+        self._progress.setRange(0, 1000)  # D33: determinate permille from the start
+        self._progress.setValue(0)
         self._worker.confirm_requested.connect(self._on_confirm_requested)
         self._worker.done_ok.connect(self._on_worker_ok)
         self._worker.done_fail.connect(self._on_worker_fail)
@@ -918,16 +1009,47 @@ class MainWindow(QMainWindow):
         )
         return answer == QMessageBox.StandardButton.Yes
 
-    def _on_progress(self, done: int, total: int, name: str) -> None:
-        self._status.setText(f"{done}/{total} {i18n.files_word(total)} · {name}")
+    def _on_plan_built(self, plan: CopyPlan) -> None:
+        """D33: fill the table as soon as the plan exists — during copying
+        the rows are already there and fill file by file."""
+        self._plan = plan
+        self._fill_table(plan)
+        row_by_id = {id(entry): row for row, entry in enumerate(plan.entries)}
+        self._todo_rows = [row_by_id[id(entry)] for entry in plan.copy_entries()]
 
-    def _on_progress_bytes(self, done: int, total: int, name: str) -> None:
-        """D24: live byte progress — large files no longer copy in silence."""
-        if total > 0:
-            self._progress.setRange(0, total)
-            self._progress.setValue(done)
+    def _on_progress(self, done: int, total: int, _name: str) -> None:
+        # D33 (owner): no counters in the status line.  The bar fills by
+        # file count until byte progress (the accurate one) takes over.
+        if not self._byte_progress_seen and total > 0:
+            self._progress.setRange(0, 1000)
+            self._progress.setValue(min(1000, done * 1000 // total))
+
+    def _on_progress_bytes(
+        self, done: int, grand: int, _name: str, file_done: int, file_size: int, todo_index: int
+    ) -> None:
+        """D33: determinate bar filled by copied/total bytes (permille —
+        byte totals exceed the bar's 32-bit range, and the old Qt-int
+        signal overflowed them to negative values), plus the current
+        file's table row filling left-to-right."""
+        self._byte_progress_seen = True
+        if grand > 0:
+            self._progress.setRange(0, 1000)
+            self._progress.setValue(min(1000, max(0, done * 1000 // grand)))
         self._progress.setEnabled(True)
-        self._status.setText(f"{i18n.format_size(done)} / {i18n.format_size(total)} · {name}")
+        if 0 <= todo_index < len(self._todo_rows):
+            row = self._todo_rows[todo_index]
+            if self._copy_row >= 0 and self._copy_row != row:
+                self._row_delegate.set_fraction(self._copy_row, 1.0)
+                self._update_row(self._copy_row)
+            self._copy_row = row
+            fraction = file_done / file_size if file_size > 0 else 1.0
+            self._row_delegate.set_fraction(row, fraction)
+            self._update_row(row)
+
+    def _update_row(self, row: int) -> None:
+        model = self._table.model()
+        if model is not None and 0 <= row < model.rowCount():
+            self._table.update(model.index(row, 0))
 
     def _on_worker_ok(self, result: object) -> None:
         if isinstance(result, CopyPlan):
@@ -993,8 +1115,10 @@ class MainWindow(QMainWindow):
         # D25: the bar stays visible; disabled (inactive) when idle.
         self._progress.setEnabled(busy)
         if not busy:
-            self._progress.setRange(0, 100)
+            self._progress.setRange(0, 1000)  # D33: permille scale
             self._progress.setValue(0)
+            self._row_delegate.clear()
+            self._copy_row = -1
 
     def _on_cancel(self) -> None:
         if self._worker is not None:
@@ -1020,6 +1144,8 @@ class MainWindow(QMainWindow):
         return out
 
     def _fill_table(self, plan: CopyPlan) -> None:
+        self._row_delegate.clear()  # D33: a fresh plan starts unfilled
+        self._copy_row = -1
         self._plan_caption.setText(f"{i18n.t('План для карты')}: {plan.card}")
         self._table.setRowCount(len(plan.entries))
         self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
@@ -1085,6 +1211,41 @@ class MainWindow(QMainWindow):
         self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
         self._status.setText(i18n.t("Готово"))
 
+    # ---- donation offer on exit (D21, hardened D33) ------------------------
+
+    def _should_offer_donate(self) -> bool:
+        return not self._settings.donate_thanked and not self._donate_asked
+
+    def _offer_donate(self) -> None:
+        """Show the non-modal offer (no parent: survives the main window).
+        In the real app (main() sets quitOnLastWindowClosed(False)) the app
+        quits only when the offer itself is closed — before D33 the main
+        window was the last window and the process exited with it, so the
+        offer could die unseen."""
+        self._donate_asked = True
+
+        def mark_donated() -> None:
+            self._settings.donate_thanked = True
+            self._save_settings()
+
+        dialog = DonateDialog(on_already=mark_donated)
+        app = _application()
+        if app is not None and not app.quitOnLastWindowClosed():
+            dialog.finished.connect(app.quit)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        _DONATE_HOLDER.append(dialog)
+        self._donate_dialog = dialog
+
+    def eventFilter(self, watched: object, event: QEvent) -> bool:  # noqa: ARG002 - Qt signature
+        # Cmd+Q / app quit never delivers a window closeEvent first — swallow
+        # the first Quit, show the offer, and let its «finished» quit for real.
+        if event.type() == QEvent.Type.Quit and self._should_offer_donate():
+            self._offer_donate()
+            return True
+        return super().eventFilter(watched, event)  # type: ignore[arg-type]
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt naming
         if self._worker is not None and self._worker.isRunning():
             self._worker.cancel()
@@ -1092,17 +1253,10 @@ class MainWindow(QMainWindow):
         self._stop_watcher()
         if self._dialog is not None:
             self._dialog.close()
-        if not self._settings.donate_thanked and not self._donate_asked:
-            self._donate_asked = True
-            # Non-modal, no parent: the offer survives the main window close
-            # and never blocks (tests and the operator both stay in control).
-            from .donate import DonateDialog
-
-            def mark_donated() -> None:
-                self._settings.donate_thanked = True
-                self._save_settings()
-
-            dialog = DonateDialog(on_already=mark_donated)
-            dialog.show()
-            _DONATE_HOLDER.append(dialog)
+        offered = self._should_offer_donate()
+        if offered:
+            self._offer_donate()
         super().closeEvent(event)
+        app = _application()
+        if not offered and app is not None and not app.quitOnLastWindowClosed():
+            app.quit()
