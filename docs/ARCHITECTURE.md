@@ -251,6 +251,25 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
   P2 XML, gamma V-Log, 4K, 2ch/16bit → план `cam1 gh7 vlog 4K`
   (алиас `DC-` → `gh7` добавлен, тесты обновлены). 90 тестов.
 
+**Blackmagic BRAW — официальные источники (2026-12-10, без живой карты):**
+
+- Официальный BRAW SDK Manual (September 2026,
+  documents.blackmagicdesign.com/DeveloperManuals/BlackmagicRAW-SDK.pdf):
+  `IBlackmagicRawClip::GetCameraType` — «camera type on which this clip was
+  recorded» — соответствует нашему ключу slate `camera_type`; .sidecar —
+  JSON поверх неизменного .braw (наш read-only подход совместим).
+- Официальный форум BMD (staff, тред t=131263): полного официального списка
+  ключей slate нет («there isn't currently a list public of what all the
+  possible keys are») → ключи `viewing_gamma/viewing_gamut/viewing_bmdgen/
+  manufacturer` остаются live-verified из resolve-color-setup (2026-12-08).
+- Серийник: в slate BRAW серийника нет (unofficial реверс-источник
+  SwiftMediaMetadata перечисляет make/model/firmware/slate — serial
+  отсутствует) → D2 (устройство на карту без серийника) для BMD.
+- Исправление: `.braw` добавлен в видео-суффиксы (был UNKNOWN);
+  синтетический BRAW-тест пройден. Токены BMD получаются длинными слагами
+  (`blackmagicpocketcinemacamera4k`, `blackmagicdesignfilmgen5`) — короткие
+  алиасы для BMD решит владелец после живой карты (Q12).
+
 Живые находки (карта Sony XAVC-S `/Volumes/Untitled`, read-only, 2026-12-10):
 
 - Q8 ЗАКРЫТ: sidecar `M01.xml` содержит

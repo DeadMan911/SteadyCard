@@ -7,7 +7,7 @@ from pathlib import Path
 from mediaingest.headers import probe_file
 from mediaingest.naming import MediaKind
 
-from .conftest import make_dji_mp4_bytes, make_plain_mp4_bytes, make_wav_bytes
+from .conftest import make_braw_bytes, make_dji_mp4_bytes, make_plain_mp4_bytes, make_wav_bytes
 
 
 def test_dji_full_profile(tmp_path: Path) -> None:
@@ -124,6 +124,24 @@ def test_unknown_container_unknown_everything(tmp_path: Path) -> None:
     result = probe_file(path)
     assert result.profile.kind is MediaKind.UNKNOWN
     assert len(result.unknown_reasons) == 4
+
+
+def test_braw_probe(tmp_path: Path) -> None:
+    """BRAW = video kind; slate keys give vendor/model, gamma via vendored BMD detector."""
+    path = tmp_path / "A047_08271058_C001.braw"
+    path.write_bytes(make_braw_bytes())
+    result = probe_file(path)
+    profile = result.profile
+    assert profile.kind is MediaKind.VIDEO
+    assert profile.device.vendor == "Blackmagic"
+    assert profile.device.model == "Blackmagic Pocket Cinema Camera 4K"
+    assert profile.device.serial is None  # BRAW carries no serial (see ARCHITECTURE §8)
+    assert profile.gamma_label == "Blackmagic Design Film Gen 5"
+    assert profile.resolution == "unknown"  # slate factory has no video track headers
+    assert result.gamma_source == "braw-slate"
+    from mediaingest.naming import folder_name
+
+    assert folder_name(profile, 1) == "cam1 blackmagicpocketcinemacamera4k blackmagicdesignfilmgen5 unknown"
 
 
 def test_sony_sidecar_identity_from_live_layout(tmp_path: Path) -> None:

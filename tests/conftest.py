@@ -111,6 +111,16 @@ def make_plain_mp4_bytes() -> bytes:
     )
 
 
+def make_braw_bytes(*, camera_type: str = "Blackmagic Pocket Cinema Camera 4K") -> bytes:
+    """BRAW layout (live-verified in resolve-color-setup): wide+mdat head,
+    tail-placed moov with the QuickTime mdta slate (no ftyp)."""
+    meta = _quicktime_meta(
+        ["camera_type", "manufacturer", "viewing_gamma", "viewing_gamut", "viewing_bmdgen"],
+        [camera_type, "Blackmagic Design", "Blackmagic Design Film", "Blackmagic Design", "\x00\x05"],
+    )
+    return _box(b"wide", b"") + _box(b"mdat", b"\x00" * 4096) + _box(b"moov", _box(b"udta", meta))
+
+
 def make_wav_bytes(
     *,
     channels: int = 2,

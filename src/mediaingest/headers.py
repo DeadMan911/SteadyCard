@@ -35,7 +35,9 @@ from .naming import DeviceKey, FileProfile, MediaKind, is_sidecar_of
 
 __all__ = ["ProbeResult", "default_families", "probe_file"]
 
-_VIDEO_SUFFIXES: Final = frozenset({".mp4", ".mov", ".m4v", ".mxf", ".mts", ".m2ts", ".avi", ".mkv", ".webm"})
+_VIDEO_SUFFIXES: Final = frozenset(
+    {".mp4", ".mov", ".m4v", ".mxf", ".mts", ".m2ts", ".avi", ".mkv", ".webm", ".braw"}
+)
 # .m4a is an ISO container with a sound track → probed like video audio;
 # formats without a parsed header (.mp3, .flac, .aif…) stay honest unknowns.
 _AUDIO_SUFFIXES: Final = frozenset({".wav", ".bwf", ".mp3", ".flac", ".aif", ".aiff", ".m4a"})
