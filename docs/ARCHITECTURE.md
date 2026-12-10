@@ -274,8 +274,7 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
   (`sub` → `<папка> SUB`, `resolve` → `Proxy/<имя>.LRF`). Live-план
   карты Osmo 360: `cam1 osmo360 dlogm 8K` (18 OSV), `cam1 osmo360 dlogm
   4K` (1 MP4), `rec2 osmo360 16bit` (19 WAV), 19 LRF в skip-proxy.
-- D20 (решение владельца, 2026-12-10): поддержка будущих камер — реестр
-  ПРОИЗВОДИТЕЛЕЙ (GUI-чекбоксы = производители, а не модели) поверх
+- D20 (решение владельца, 2026-12-10): поддержка будущих камер — реестр  ПРОИЗВОДИТЕЛЕЙ (GUI-чекбоксы = производители, а не модели) поверх
   канона детекта без правки vendored-файлов:
   - `mediaingest/families.py` — merged-реестр (canon + локальные
     расширения), `sync_core --check` остаётся чистым;
@@ -339,6 +338,22 @@ cam5 Vlasov General Plan`, read-only, 2026-12-10):**
   идентичность не меняется): `ILCE-7SM3` → `a7s3`, `ILME-FX<N>` → `fx<N>`.
 - SUB-прокси (Sony `S03.MP4`, FullHD Rec.709) не имеют sidecar → честная
   отдельная папка `cam2 unknown rec709 FullHD` (модель в прокси не читается).
+
+**Q4 — живые данные `diskutil` (CFexpress Type A 320 ГБ в USB-ридере vs WD SSD 4TB, 2026-12-10):**
+
+| Параметр | CFexpress A (Untitled) | SSD (WD4TB) |
+|---|---|---|
+| BusProtocol | USB | PCI-Express (IONVMeController, pci15b7,5030) |
+| ФС | ExFAT | APFS |
+| Ejectable / RemovableMedia / Internal | true / false / false | true / false / false |
+| Корень | M4ROOT/ PRIVATE/ SONY/ AVF_INFO/ | папки съёмок (2026.…) |
+| Размер | 320 ГБ | 4 ТБ |
+
+Выводы для классификатора M3: `RemovableMedia` бесполезен (false у обоих);
+`BusProtocol` ≠ надёжный разделитель (Thunderbolt-ридер покажет NVMe как SSD);
+решающий голос — снифф корня (карточные каталоги DCIM/M4ROOT/PRIVATE/SONY/
+AVF_INFO/P2 против произвольного контента), вспомогательные — ФС
+(ExFAT/FAT32 vs APFS) и объём. Формула — в M3 по §5.
 
 ## 9. Риски
 
