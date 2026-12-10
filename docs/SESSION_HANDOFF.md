@@ -124,11 +124,10 @@ LRF = прокси, по умолчанию не копируется).
 **DJI Osmo Pocket 4P (камера по кабелю, `/Volumes/Pocket4P`, read-only, 2026-12-10):**
 - Ключи DJI живьём: `CameraModel=PP-041` (= Pocket 4P: MISC/PP-041.db),
   серийник `ANHXP7B002CM9X` (совпадает с картой SD_Card — это её карта),
-  gamma D-Log. План: `cam1 osmopocket4 dlog 4K` (2 MP4) + 2 LRF в
+  gamma D-Log. План: `cam1 osmopocket4p dlog 4K` (2 MP4) + 2 LRF в
   skip-proxy (D19). Кабельное подключение камеры = обычный USB-том.
 - Уточнение D16: PP-041 оказался кодом Pocket 4P (ранее я пометил карту
-  как «Pocket 4»); алиас `osmopocket4` оставить или сменить на
-  `osmopocket4p` — решит владелец.
+  как «Pocket 4»); алиас установлен в `osmopocket4p` (решение владельца).
 
 **Osmo Nano (карта в камере, кабель, `/Volumes/OsmoNano`, read-only, 2026-12-10):**
 - Монтирование по кабелю работает (ExFAT, USB). Карта пустая: клипы во

@@ -212,7 +212,9 @@ def model_token(model: str | None) -> str:
     aliased = _ZOOM_MODEL_ALIAS_RE.sub("", aliased)  # live 2026-12-10: "ZOOM F3" → f3
     aliased = _PANA_MODEL_ALIAS_RE.sub("", aliased)  # live 2026-12-10: "DC-GH7" → gh7
     aliased = _BMD_MODEL_ALIAS_RE.sub(lambda m: f"bmpcc{m.group(1)}{(m.group(2) or '').lower()}", aliased)
-    aliased = _DJI_MODEL_ALIAS_RE.sub("osmopocket4", aliased)  # D16 (владелец, 2026-12-10)
+    aliased = _DJI_MODEL_ALIAS_RE.sub(
+        "osmopocket4p", aliased
+    )  # D16 (владелец, 2026-12-10: PP-041 = Pocket 4P)
     aliased = _DJI_NAME_ALIAS_RE.sub("", aliased)  # djmd names: "DJI Osmo Nano" → osmonano
     return _slug(aliased) or "unknown"
 

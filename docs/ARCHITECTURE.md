@@ -249,8 +249,10 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
   «pocket4k» отклонён — путает с DJI Osmo Pocket), gamma «Blackmagic Design
   Film Gen 5» → `bmdfilm5` (вариант агента, принято по умолчанию — владелец
   может переопределить). Live-папка BMPCC 4K: `cam1 bmpcc4k bmdfilm5 4K`.
-- D16 (решение владельца, 2026-12-10, Q13): модель DJI `PP-041` → токен
-  `osmopocket4`. Live: `cam3 osmopocket4 dlog 4K`.
+- D16 (решение владельца, 2026-12-10, Q13; уточнено тем же числом по живой
+  камере Pocket 4P): модель DJI `PP-041` → токен `osmopocket4p` (код
+  PP-041 принадлежит Pocket 4P — MISC/PP-041.db в камере). Live:
+  `cam1 osmopocket4p dlog 4K`.
 - D17 (решение владельца, 2026-12-10, Q16): идентичность Osmo Nano/360 —
   из djmd protobuf читается доказуемо (live): `ProductMeta(1).device(1)`
   поле 10 = имя («DJI Osmo Nano», «Osmo 360»), поле 5 = серийник
