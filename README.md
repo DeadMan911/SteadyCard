@@ -51,7 +51,7 @@ ledger и отчёте, не в имени папки.
 - Разные физические камеры с одинаковой моделью раскладываются по разным папкам (ключ — серийный номер, где он читается).
 - Неподтверждённые метаданные не выдумываются: честный `unknown` + причина.
 - Переключение RU/EN в один клик, по умолчанию — «Как в системе».
-- Связанные проекты автора: [ColorSetup for Resolve](https://github.com/DeadMan911/resolve-color-setup) · [SteadyTakes](https://steadytakes.com)
+- Связанные проекты автора: [SteadyColor for Resolve](https://github.com/DeadMan911/steady-color) · [SteadyTakes](https://steadytakes.com)
 
 ## Скачать (готовое приложение)
 
