@@ -1,0 +1,432 @@
+"""Copy plan, ledger and report for card ingest (M1).
+
+Flow per the safety contract (``docs/ARCHITECTURE.md`` §6):
+
+* ``build_plan`` — dry grouping of a card into contract folders
+  (:mod:`mediaingest.naming`), name-collision resolution and the
+  ``already-copied`` check against the ledger.  Nothing is written.
+* ``execute_copy`` — ``shutil.copy2`` only (originals on the card are never
+  modified), per-file atomic writes (``*.part`` → ``os.replace``), ledger
+  updated atomically (tmp + rename) after every file, report written last.
+* Collisions are never overwritten: a suffix ``_dup<N>`` is added and noted.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import re
+import shutil
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Final
+
+from .headers import ProbeResult, probe_file
+from .naming import MediaKind, group_key, plan_folders
+
+__all__ = [
+    "LEDGER_NAME",
+    "REPORT_NAME",
+    "CopyPlan",
+    "PlanEntry",
+    "build_plan",
+    "check_free_space",
+    "execute_copy",
+]
+
+LEDGER_NAME: str = "_mediaingest_ledger.json"
+REPORT_NAME: str = "_mediaingest_report.txt"
+_LEDGER_VERSION: int = 1
+
+# Media suffixes considered for a card scan (same contract as headers M0).
+VIDEO_SUFFIXES = frozenset({".mp4", ".mov", ".m4v", ".mxf", ".mts", ".m2ts", ".avi", ".mkv", ".webm"})
+AUDIO_SUFFIXES = frozenset({".wav", ".bwf", ".mp3", ".flac", ".aif", ".aiff", ".m4a"})
+MEDIA_SUFFIXES = VIDEO_SUFFIXES | AUDIO_SUFFIXES
+
+
+@dataclass(frozen=True)
+class PlanEntry:
+    """One file of the plan: where it goes and why that action was chosen."""
+
+    source: Path
+    dest: Path  # final destination incl. collision suffix
+    folder: str
+    action: str  # "copy" | "already-copied" | "skip-date"
+    reason: str | None  # ledger note / skip reason / nothing when copying
+    size: int
+    unknown_reasons: dict[str, str] = field(default_factory=dict)
+    is_sidecar: bool = False  # service XML travelling with its video file
+
+
+@dataclass
+class CopyPlan:
+    """Whole-card plan (dry): folder contract plus per-file destinations."""
+
+    card: Path
+    root: Path | None
+    entries: list[PlanEntry] = field(default_factory=list)
+    folders: list[str] = field(default_factory=list)  # in first-appearance order
+    total_bytes: int = 0  # bytes still to copy
+
+    def copy_entries(self) -> list[PlanEntry]:
+        return [e for e in self.entries if e.action == "copy"]
+
+
+def build_plan(
+    card: Path,
+    root: Path | None = None,
+    *,
+    enabled_families: frozenset[str] | None = None,
+    date_filter: str | None = None,
+) -> CopyPlan:
+    """Group a card into contract folders; resolve collisions when root given.
+
+    ``date_filter`` (``YYYY-MM-DD``) applies to audio recordings (``rec``):
+    proven BWF ``bext OriginationDate`` must match or the file is skipped
+    with a reason — recorder cards mix sessions, video is copied in full.
+    """
+    card = Path(card)
+    root = Path(root) if root is not None else None
+    if date_filter is not None:
+        try:
+            datetime.strptime(date_filter, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError(f"--date expects YYYY-MM-DD, got: {date_filter}") from exc
+    files = sorted(p for p in card.rglob("*") if p.is_file() and p.suffix.lower() in MEDIA_SUFFIXES)
+    probed: list[ProbeResult] = [probe_file(p, enabled_families=enabled_families) for p in files]
+    profiles = [r.profile for r in probed]
+    folders_by_key = plan_folders(profiles)
+
+    ledger = _load_ledger(root) if root is not None else {}
+    existing_names: dict[Path, set[str]] = {}
+
+    plan = CopyPlan(card=card, root=root)
+    for result in probed:
+        profile = result.profile
+        folder = folders_by_key[group_key(profile)]
+        action, reason = "copy", None
+        size = _size_of(profile.path)
+        if root is None:
+            dest = profile.path
+        else:
+            dest_dir = root / folder
+            name = profile.path.name
+            ledger_hit = _ledger_match(ledger, card, profile.path, size)
+            if ledger_hit is not None and (root / ledger_hit).is_file():
+                dest = root / ledger_hit
+                action, reason = "already-copied", "уже скопирован (ledger)"
+            elif (dest_dir / name).is_file():
+                # Ledger lost, but a file with this name exists → _dup<N>,
+                # never overwrite (docs/ARCHITECTURE.md §6).
+                dest = dest_dir / _free_name(dest_dir, name, existing_names)
+            else:
+                dest = dest_dir / _free_name(dest_dir, name, existing_names)
+        if action == "copy" and date_filter is not None and profile.kind is MediaKind.AUDIO:
+            if profile.record_date is None:
+                action = "skip-date"
+                reason = "дата записи не читается — пропущен по фильтру даты"
+            elif profile.record_date != date_filter:
+                action = "skip-date"
+                reason = f"дата записи {profile.record_date} ≠ {date_filter}"
+        entry = PlanEntry(
+            source=profile.path,
+            dest=dest,
+            folder=folder,
+            action=action,
+            reason=reason,
+            size=size,
+            unknown_reasons=result.unknown_reasons,
+        )
+        plan.entries.append(entry)
+        if action == "copy":
+            plan.total_bytes += size
+        if folder not in plan.folders:
+            plan.folders.append(folder)
+        if action == "copy":
+            plan.entries.extend(_sidecar_entries(card, root, profile.path, folder, ledger, existing_names))
+    return plan
+
+
+def _is_sidecar_of(video: Path, candidate: Path) -> bool:
+    """``<videostem>.xml`` or Sony ``M<NN>`` / DJI numeric tails (live-verified)."""
+    stem = video.stem.lower()
+    other = candidate.stem.lower()
+    if not other.startswith(stem):
+        return False
+    tail = other[len(stem) :]
+    return bool(_SIDECAR_TAIL_RE.fullmatch(tail))
+
+
+_SIDECAR_TAIL_RE: Final = re.compile(r"(?:M\d+|[ _-]?\d+)?", re.IGNORECASE)
+
+
+def _sidecar_entries(
+    card: Path,
+    root: Path | None,
+    video: Path,
+    folder: str,
+    ledger: dict[str, dict[str, object]],
+    existing_names: dict[Path, set[str]],
+) -> list[PlanEntry]:
+    """Service XML files travelling with their video (same stem, same dir).
+
+    Cameras write per-clip sidecar metadata next to the video; the video's
+    folder contract carries them along so the ingest stays self-contained.
+    Verified on the owner's live archive: Sony writes ``Air9265.MP4`` →
+    ``Air9265M01.XML`` (stem + ``M<NN>``), DJI writes ``_NNN`` numeric tails.
+    Only stems extending the video stem in these proven patterns count —
+    unrelated XML stays put.
+    """
+    sidecars = [
+        p
+        for p in video.parent.iterdir()
+        if p.is_file() and p != video and p.suffix.lower() == ".xml" and _is_sidecar_of(video, p)
+    ]
+    entries: list[PlanEntry] = []
+    for sidecar in sorted(sidecars):
+        action, reason = "copy", None
+        size = _size_of(sidecar)
+        dest = sidecar
+        if root is not None:
+            dest_dir = root / folder
+            ledger_hit = _ledger_match(ledger, card, sidecar, size)
+            if ledger_hit is not None and (root / ledger_hit).is_file():
+                dest = root / ledger_hit
+                action, reason = "already-copied", "уже скопирован (ledger)"
+            else:
+                dest = dest_dir / _free_name(dest_dir, sidecar.name, existing_names)
+        entries.append(
+            PlanEntry(
+                source=sidecar,
+                dest=dest,
+                folder=folder,
+                action=action,
+                reason=reason,
+                size=size,
+                is_sidecar=True,
+            )
+        )
+    return entries
+
+
+def _size_of(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def check_free_space(root: Path, needed: int) -> tuple[bool, int]:
+    """``(fits, free_bytes)`` — disk usage of the destination volume.
+
+    A not-yet-created root is measured via its nearest existing ancestor.
+    """
+    probe = root
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    free = shutil.disk_usage(probe).free
+    return free >= needed, free
+
+
+class CopyError(RuntimeError):
+    """Copy aborted before it started (no space, root is not writable…)."""
+
+
+@dataclass
+class CopySummary:
+    """Outcome of one copy run: what landed, what failed verification."""
+
+    copied: list[PlanEntry] = field(default_factory=list)
+    failed: list[tuple[PlanEntry, str]] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.failed
+
+
+def execute_copy(
+    plan: CopyPlan,
+    *,
+    progress: Callable[[PlanEntry], None] | None = None,
+) -> CopySummary:
+    """Copy planned files into the plan root; update ledger and write report.
+
+    Every copy is verified right after it lands: the destination size is
+    compared against the source (fast, byte-exact content checks stay behind
+    ``--verify``/sha256 in M4, see ARCHITECTURE §8 Q3).  A mismatched copy is
+    deleted, kept out of the ledger and reported as failed — the next run
+    re-copies it, originals are never touched either way.
+    """
+    if plan.root is None:
+        raise CopyError("корень не задан: копирование требует --root")
+    root = plan.root
+    todo = plan.copy_entries()
+    if todo:
+        root.mkdir(parents=True, exist_ok=True)
+        fits, free = check_free_space(root, sum(e.size for e in todo))
+        if not fits:
+            raise CopyError(f"не хватает места: нужно {sum(e.size for e in todo)} байт, свободно {free}")
+    ledger = _load_ledger(root)
+    summary = CopySummary()
+    for entry in todo:
+        dest_dir = entry.dest.parent
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        tmp = entry.dest.with_name(entry.dest.name + ".part")
+        try:
+            shutil.copy2(entry.source, tmp)
+            _atomic_replace(tmp, entry.dest)
+        except OSError as exc:
+            _cleanup_partial(entry.dest, tmp)
+            summary.failed.append((entry, f"копирование не удалось: {exc}"))
+            continue
+        actual = _size_of(entry.dest)
+        expected = _size_of(entry.source)
+        if actual != expected:
+            entry.dest.unlink(missing_ok=True)
+            summary.failed.append(
+                (entry, f"размер копии {actual} байт ≠ исходнику {expected} байт — копия удалена")
+            )
+            continue
+        rel = entry.dest.relative_to(root).as_posix()
+        ledger[rel] = {
+            "relpath": entry.source.relative_to(plan.card).as_posix(),
+            "source": str(entry.source),
+            "target": rel,
+            "size": entry.size,
+            "verified": "size",
+        }
+        _write_ledger(root, ledger)
+        summary.copied.append(entry)
+        if progress is not None:
+            progress(entry)
+    _write_report(plan, summary)
+    return summary
+
+
+def _cleanup_partial(dest: Path, tmp: Path) -> None:
+    """Remove a partially written copy (both the .part file and any target)."""
+    with contextlib.suppress(OSError):
+        tmp.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        dest.unlink(missing_ok=True)
+
+
+# ---- collisions -------------------------------------------------------------
+
+
+def _free_name(dest_dir: Path, name: str, seen: dict[Path, set[str]]) -> str:
+    """First free name in ``dest_dir``, ``_dup<N>`` suffixes, never overwriting."""
+    taken = seen.setdefault(dest_dir, set())
+    if dest_dir.is_dir():
+        taken.update(p.name for p in dest_dir.iterdir() if p.is_file())
+    if name not in taken:
+        taken.add(name)
+        return name
+    stem, dot, tail = name.rpartition(".")
+    suffix = dot + tail if dot and stem else ""
+    for i in range(1, 10000):
+        candidate = f"{stem}_dup{i}{suffix}"
+        if candidate not in taken:
+            taken.add(candidate)
+            return candidate
+    raise CopyError(f"не найдено свободного имени для {name}")
+
+
+# ---- ledger -----------------------------------------------------------------
+
+
+def _load_ledger(root: Path | None) -> dict[str, dict[str, object]]:
+    if root is None:
+        return {}
+    path = root / LEDGER_NAME
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    entries = data.get("entries", {}) if isinstance(data, dict) else {}
+    return {str(k): dict(v) for k, v in entries.items()} if isinstance(entries, dict) else {}
+
+
+def _ledger_match(
+    ledger: dict[str, dict[str, object]],
+    card: Path,
+    source: Path,
+    size: int,
+) -> str | None:
+    """Target relpath when the ledger has this card file (relpath + size)."""
+    try:
+        rel = source.relative_to(card).as_posix()
+    except ValueError:
+        rel = source.name
+    for target, rec in ledger.items():
+        if rec.get("relpath") == rel and str(rec.get("size")) == str(size):
+            return target
+    return None
+
+
+def _write_ledger(root: Path, ledger: dict[str, dict[str, object]]) -> None:
+    """Atomic ledger write: tmp file + ``os.replace`` (never leaves a torn JSON)."""
+    payload = {
+        "version": _LEDGER_VERSION,
+        "root": str(root),
+        "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "entries": ledger,
+    }
+    path = root / LEDGER_NAME
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    _atomic_replace(tmp, path)
+
+
+def _atomic_replace(src: Path, dst: Path) -> None:
+    src.replace(dst)
+
+
+# ---- report -----------------------------------------------------------------
+
+
+def _write_report(plan: CopyPlan, summary: CopySummary) -> None:
+    if plan.root is None:
+        return
+    copied = summary.copied
+    lines: list[str] = [
+        "MediaIngest — отчёт о копировании",
+        f"Дата: {datetime.now().isoformat(timespec='seconds')}",
+        f"Карта: {plan.card}",
+        f"Корень: {plan.root}",
+        f"Скопировано: {len(copied)} файл(ов), пропущено (already-copied): "
+        f"{len([e for e in plan.entries if e.action == 'already-copied'])}, "
+        f"не скопировано по дате: {len([e for e in plan.entries if e.action == 'skip-date'])}",
+        f"Проверка размеров копий: OK {len(copied)}, ошибок {len(summary.failed)}",
+        "",
+    ]
+    for folder in plan.folders:
+        lines.append(f"Папка: {folder}")
+        for entry in plan.entries:
+            if entry.folder != folder:
+                continue
+            if entry.action == "copy":
+                label = "копия (служебный XML)" if entry.is_sidecar else "копия"
+                lines.append(f"  {label}:  {entry.source.name} -> {entry.dest.name}")
+            else:
+                lines.append(f"  пропуск: {entry.source.name} ({entry.reason})")
+        lines.append("")
+    if summary.failed:
+        lines.append("Ошибки копирования (в ledger не записаны, перезапуск перескопирует):")
+        for entry, reason in summary.failed:
+            lines.append(f"  {entry.source.name}: {reason}")
+        lines.append("")
+    unknowns: list[str] = []
+    for entry in plan.entries:
+        for facet, reason in sorted(entry.unknown_reasons.items()):
+            unknowns.append(f"  {entry.source.name}: {facet} — {reason}")
+    if unknowns:
+        lines.append("Неизвестные метаданные (честный unknown):")
+        lines.extend(unknowns)
+        lines.append("")
+    path = plan.root / REPORT_NAME
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("\n".join(lines), encoding="utf-8")
+    _atomic_replace(tmp, path)

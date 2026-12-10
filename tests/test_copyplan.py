@@ -1,0 +1,230 @@
+"""Copy plan and execution: contract folders, ledger, idempotence, safety."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from mediaingest import copyplan
+from mediaingest.copyplan import CopyError, build_plan, check_free_space, execute_copy
+
+from .conftest import make_wav_bytes
+
+
+def test_two_serials_two_folders(dji_card) -> None:
+    """Acceptance criterion: two same-model cameras with different serials
+    must land in different folders (cam_01 / cam_02)."""
+    card = dji_card()
+    plan = build_plan(card)
+    folders = plan.folders
+    # Numbers follow first appearance in sorted path order: AUDIO < DCIM.
+    assert folders == [
+        "rec_01_Unknown - 32bit - 6ch",
+        "cam_02_Pocket 4P - D-Log - 4K - 2ch",
+        "cam_03_Pocket 4P - D-Log - 4K - 2ch",
+    ]
+
+
+def test_copy_and_rerun_is_already_copied(dji_card, tmp_path: Path) -> None:
+    card = dji_card()
+    root = tmp_path / "root"
+    plan = build_plan(card, root)
+    summary = execute_copy(plan)
+    assert len(summary.copied) == 3
+    assert summary.ok
+    video_dir = root / "cam_02_Pocket 4P - D-Log - 4K - 2ch"
+    assert (video_dir / "DJI_0001.MP4").is_file()
+    assert (root / "cam_03_Pocket 4P - D-Log - 4K - 2ch" / "DJI_0002.MP4").is_file()
+    assert (root / "rec_01_Unknown - 32bit - 6ch" / "REC_0001.WAV").is_file()
+    # ledger is valid JSON and matches copied files
+    ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
+    assert len(ledger["entries"]) == 3
+    assert (root / copyplan.REPORT_NAME).is_file()
+
+    # originals untouched (size + mtime)
+    before = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in card.rglob("*") if p.is_file()}
+
+    # second run: everything already-copied, nothing rewritten
+    plan2 = build_plan(card, root)
+    assert all(e.action == "already-copied" for e in plan2.entries)
+    assert plan2.total_bytes == 0
+    rerun = execute_copy(plan2)
+    assert rerun.copied == [] and rerun.ok
+    after = {p: (p.stat().st_size, p.stat().st_mtime_ns) for p in card.rglob("*") if p.is_file()}
+    assert before == after
+
+
+def test_collision_never_overwrites(dji_card, tmp_path: Path) -> None:
+    card = dji_card()
+    root = tmp_path / "root"
+    dest_dir = root / "cam_02_Pocket 4P - D-Log - 4K - 2ch"
+    dest_dir.mkdir(parents=True)
+    keeper = dest_dir / "DJI_0001.MP4"
+    keeper.write_bytes(b"existing bytes")
+    before = keeper.stat()
+
+    plan = build_plan(card, root)
+    entry = next(e for e in plan.entries if e.source.name == "DJI_0001.MP4")
+    assert entry.dest.name == "DJI_0001_dup1.MP4"
+    execute_copy(plan)
+    assert keeper.read_bytes() == b"existing bytes"
+    assert keeper.stat().st_size == before.st_size
+    assert (dest_dir / "DJI_0001_dup1.MP4").read_bytes() == (
+        card / "DCIM" / "100MEDIA" / "DJI_0001.MP4"
+    ).read_bytes()
+
+
+def test_free_space_check(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+
+    class FakeUsage:
+        free = 10
+
+    monkeypatch.setattr(copyplan.shutil, "disk_usage", lambda _p: FakeUsage())
+    fits, free = check_free_space(root, 100)
+    assert not fits and free == 10
+    monkeypatch.setattr(copyplan.shutil, "disk_usage", lambda _p: type("U", (), {"free": 1000})())
+    assert check_free_space(root, 100)[0] is True
+
+
+def test_no_space_aborts_before_copying(dji_card, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    card = dji_card()
+    root = tmp_path / "root"
+    plan = build_plan(card, root)
+    monkeypatch.setattr(copyplan.shutil, "disk_usage", lambda _p: type("U", (), {"free": 1})())
+    with pytest.raises(CopyError):
+        execute_copy(plan)
+    assert not root.exists() or not any(root.rglob("*.MP4"))
+
+
+def test_copy2_preserves_mtime(dji_card, tmp_path: Path) -> None:
+    card = dji_card()
+    root = tmp_path / "root"
+    execute_copy(build_plan(card, root))
+    source = card / "DCIM" / "100MEDIA" / "DJI_0001.MP4"
+    dest = root / "cam_02_Pocket 4P - D-Log - 4K - 2ch" / "DJI_0001.MP4"
+    assert dest.stat().st_mtime_ns == source.stat().st_mtime_ns
+
+
+def test_ledger_lost_duplicates_instead_of_overwrite(dji_card, tmp_path: Path) -> None:
+    """Ledger deleted → existing files must still never be overwritten."""
+    card = dji_card()
+    root = tmp_path / "root"
+    execute_copy(build_plan(card, root))
+    (root / copyplan.LEDGER_NAME).unlink()
+    plan = build_plan(card, root)
+    assert all(e.action == "copy" for e in plan.entries)
+    assert all(e.dest.name.endswith("_dup1.MP4") or e.dest.name.endswith("_dup1.WAV") for e in plan.entries)
+    execute_copy(plan)
+    video_dir = root / "cam_02_Pocket 4P - D-Log - 4K - 2ch"
+    assert (video_dir / "DJI_0001.MP4").read_bytes() == (video_dir / "DJI_0001_dup1.MP4").read_bytes()
+
+
+def test_report_lists_unknowns(dji_card, tmp_path: Path) -> None:
+    card = dji_card()
+    (card / "AUDIO" / "REC_0002.WAV").write_bytes(make_wav_bytes(channels=2, bits=24))
+    root = tmp_path / "root"
+    execute_copy(build_plan(card, root))
+    text = (root / copyplan.REPORT_NAME).read_text(encoding="utf-8")
+    assert "cam_02_Pocket 4P - D-Log - 4K - 2ch" in text
+    # audio facets without a folder slot (gamma/resolution) are not reported
+    assert "у звука нет разрешения" not in text
+    assert "model" in text
+
+
+def test_audio_date_filter_skips_other_dates(dji_card, tmp_path: Path) -> None:
+    """Owner rule (2026-12-10): audio is filtered by record date, video is not."""
+    card = dji_card()
+    (card / "AUDIO" / "REC_0002.WAV").write_bytes(
+        make_wav_bytes(channels=2, bits=24, bwf=True, orig_date="2026-12-09")
+    )
+    (card / "AUDIO" / "REC_0003.WAV").write_bytes(make_wav_bytes(channels=2, bits=16))  # no bext date
+    plan = build_plan(card, date_filter="2026-12-10")
+    actions = {e.source.name: e.action for e in plan.entries}
+    assert actions["REC_0001.WAV"] == "copy"
+    assert actions["REC_0002.WAV"] == "skip-date"
+    assert actions["REC_0003.WAV"] == "skip-date"
+    assert all(a == "copy" for name, a in actions.items() if name.endswith(".MP4"))
+    skipped = {e.source.name: e.reason for e in plan.entries if e.action == "skip-date"}
+    assert "2026-12-09 ≠ 2026-12-10" in skipped["REC_0002.WAV"]
+    assert "не читается" in skipped["REC_0003.WAV"]
+
+
+def test_date_filter_video_is_never_filtered(dji_card) -> None:
+    plan = build_plan(dji_card(), date_filter="2000-01-01")
+    assert all(e.action == "copy" for e in plan.entries if e.source.name.endswith(".MP4"))
+    assert all(e.action == "skip-date" for e in plan.entries if e.source.name.endswith(".WAV"))
+
+
+def test_sidecar_xml_travels_with_video(dji_card, tmp_path: Path) -> None:
+    """Service XML rides along into the video's folder (Sony M01 verified)."""
+    card = dji_card()
+    clip_dir = card / "DCIM" / "100MEDIA"
+    (clip_dir / "DJI_0001.xml").write_bytes(b"<metadata/>")  # same stem
+    (clip_dir / "DJI_0001M01.xml").write_bytes(b"<sony-like/>")  # Sony M01 tail
+    (clip_dir / "DJI_0002_001.xml").write_bytes(b"<dji-like/>")  # numeric tail
+    (clip_dir / "OTHER.xml").write_bytes(b"<other/>")  # different stem → stays
+    root = tmp_path / "root"
+    plan = build_plan(card, root)
+    sidecars = [e for e in plan.entries if e.is_sidecar]
+    assert [e.source.name for e in sidecars] == [
+        "DJI_0001.xml",
+        "DJI_0001M01.xml",
+        "DJI_0002_001.xml",
+    ]
+    assert all(e.folder.startswith("cam_") for e in sidecars)
+    assert all(e.action == "copy" for e in sidecars)
+    summary = execute_copy(plan)
+    assert summary.ok
+    assert (root / sidecars[0].folder / "DJI_0001.xml").read_bytes() == b"<metadata/>"
+    assert (root / sidecars[0].folder / "DJI_0001M01.xml").read_bytes() == b"<sony-like/>"
+    assert not (root / sidecars[0].folder / "OTHER.xml").exists()
+    # rerun: video already-copied → sidecar too (ledger)
+    plan2 = build_plan(card, root)
+    again = [e for e in plan2.entries if e.is_sidecar]
+    assert all(e.action == "already-copied" for e in again)
+
+
+def test_verification_size_mismatch_fails_entry(
+    dji_card, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Copied file must match the source size; mismatch → deleted, no ledger."""
+    card = dji_card()
+    root = tmp_path / "root"
+    plan = build_plan(card, root)
+
+    real_replace = copyplan._atomic_replace
+
+    def corrupted_replace(src: Path, dst: Path) -> None:
+        real_replace(src, dst)
+        dst.write_bytes(dst.read_bytes()[:-1])  # simulate truncated copy
+
+    monkeypatch.setattr(copyplan, "_atomic_replace", corrupted_replace)
+    summary = execute_copy(plan)
+    assert not summary.ok
+    assert {e.source.name for e, _ in summary.failed} == {
+        "DJI_0001.MP4",
+        "DJI_0002.MP4",
+        "REC_0001.WAV",
+    }
+    ledger_text = (
+        (root / copyplan.LEDGER_NAME).read_text(encoding="utf-8")
+        if (root / copyplan.LEDGER_NAME).is_file()
+        else "{}"
+    )
+    assert "DJI" not in ledger_text
+    assert all(not e.dest.is_file() for e, _ in summary.failed)
+    report = (root / copyplan.REPORT_NAME).read_text(encoding="utf-8")
+    assert "Ошибки копирования" in report
+
+
+def test_verification_ok_goes_to_ledger(dji_card, tmp_path: Path) -> None:
+    card = dji_card()
+    root = tmp_path / "root"
+    summary = execute_copy(build_plan(card, root))
+    assert summary.ok
+    ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
+    assert all(rec.get("verified") == "size" for rec in ledger["entries"].values())
