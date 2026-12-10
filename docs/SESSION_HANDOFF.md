@@ -76,6 +76,13 @@
 - P2 XML в контейнере: vendor Panasonic, модель DC-GH7, gamma V-Log,
   4K/2ch/16bit → `cam1 gh7 vlog 4K` (алиас `DC-` добавлен). Sidecar-XML
   на карте нет — детект только из контейнера, работает.
+
+**Blackmagic live (архив, BRAW):**
+- Живые .braw прочитаны (BMPCC 4K, BMD Film Gen 5, 4K, 2ch/16bit);
+  серийника нет (D2). Прокси Blackmagic Proxy Generator (`Proxy/<имя
+  оригинала>.mov`) совпадают с Resolve-режимом MediaIngest — D13
+  подтверждена официальным генератором. Q12: короткие алиасы BMD-токенов
+  — решит владелец.
 - Раскладка Resolve-прокси сверена с живым архивом владельца
   (`cam…/Proxy/Air9265.mov`) — совпадает 1-в-1 (D13).
 

@@ -270,6 +270,20 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
   (`blackmagicpocketcinemacamera4k`, `blackmagicdesignfilmgen5`) — короткие
   алиасы для BMD решит владелец после живой карты (Q12).
 
+**BRAW live (архив владельца `/Volumes/Sources/!2026/2026.06.14 IMEDI/
+cam5 Vlasov General Plan`, read-only, 2026-12-10):**
+
+- Живые .braw читаются: vendor Blackmagic, модель «Blackmagic Pocket
+  Cinema Camera 4K» (slate `camera_type` = SDK GetCameraType), gamma
+  «Blackmagic Design Film Gen 5», 3872×2176 → 4K, звук 2ch/16bit из
+  QuickTime-заголовков контейнера. Серийника нет — D2 работает как
+  предсказано. План: `cam1 blackmagicpocketcinemacamera4k
+  blackmagicdesignfilmgen5 4K`.
+- D13 подтверждено второй раз: прокси, созданные самим Blackmagic Proxy
+  Generator, лежат в `Proxy/A047_08271058_C001.mov` (имя оригинала,
+  расширение прокси) — раскладка Resolve-режима совпадает с поведением
+  официального генератора.
+
 Живые находки (карта Sony XAVC-S `/Volumes/Untitled`, read-only, 2026-12-10):
 
 - Q8 ЗАКРЫТ: sidecar `M01.xml` содержит
