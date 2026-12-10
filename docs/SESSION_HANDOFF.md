@@ -101,6 +101,8 @@
   в свою папку.
 - Q16: Nano/360 модель из метаданных не читают → папки с `unknown`;
   ок или разбирать djmd глубже (правка канона)?
+
+**Blackmagic live (архив, BRAW):**
 - Живые .braw прочитаны (BMPCC 4K, BMD Film Gen 5, 4K, 2ch/16bit);
   серийника нет (D2). Прокси Blackmagic Proxy Generator (`Proxy/<имя
   оригинала>.mov`) совпадают с Resolve-режимом MediaIngest — D13
