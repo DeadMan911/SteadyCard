@@ -475,8 +475,10 @@ def test_flow_stages_and_copy_pause_button(qapp, card: Path, tmp_path: Path, sto
     root = tmp_path / "shoot"
     root.mkdir()
     window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
-    # stage 0: only source + settings usable
+    # stage 0: only source + settings usable; source controls glow (D40)
     assert window._card_edit.isEnabled() and window._card_pick.isEnabled()
+    assert window._card_pick.property("flowActive") is True
+    assert window._card_edit.property("flowActive") is True
     assert not window._create_root_btn.isEnabled()
     assert not window._choose_root_btn.isEnabled()
     assert not window._verify_sha_radio.isEnabled()
@@ -485,7 +487,9 @@ def test_flow_stages_and_copy_pause_button(qapp, card: Path, tmp_path: Path, sto
     window._card_edit.setText(str(card))
     window._on_scan()
     _pump_worker(qapp, window._worker)
-    # stage 1: destination highlighted + enabled, verify still locked
+    # stage 1: destination highlighted + enabled, verify still locked;
+    # the source glow turned off once a card exists (D40)
+    assert window._card_pick.property("flowActive") is False
     assert window._create_root_btn.isEnabled() and window._choose_root_btn.isEnabled()
     assert window._create_root_btn.property("flowActive")
     assert not window._verify_sha_radio.isEnabled()
@@ -573,5 +577,23 @@ def test_cancelled_copy_marks_copied_rows(
     statuses = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
     assert sum(1 for s in statuses if s.startswith("Уже скопировано")) == 1
     assert window._copy_btn.isEnabled()  # the rest stays copyable
+    window.close()
+    i18n.set_language("system")
+
+
+def test_finished_file_status_flips_during_copy(qapp, card: Path, store) -> None:  # noqa: ANN001
+    """D40 (owner): when the worker reports a file complete, its Status
+    cell flips to «Уже скопировано» immediately — mid-run, not at the end."""
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window._card_edit.setText(str(card))
+    window._on_scan()
+    _pump_worker(qapp, window._worker)
+    rows = window._table.rowCount()
+    assert rows >= 2
+    assert window._table.item(0, 3).text().startswith("Готово к копированию")
+    window._todo_rows = list(range(rows))
+    window._on_progress(1, rows, "first")
+    assert window._table.item(0, 3).text() == "Уже скопировано"
+    assert window._table.item(1, 3).text().startswith("Готово к копированию")  # not finished yet
     window.close()
     i18n.set_language("system")

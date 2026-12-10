@@ -1105,6 +1105,17 @@ class MainWindow(QMainWindow):
         if not self._byte_progress_seen and total > 0:
             self._progress.setRange(0, 1000)
             self._progress.setValue(min(1000, done * 1000 // total))
+        # D40 (owner): a file the worker reports complete flips its Status
+        # cell to «Уже скопировано» right away — not only when the whole
+        # run ends (_refresh_plan_after_copy stays the final word).
+        idx = done - 1  # worker reports done = 1-based count of finished files
+        if 0 <= idx < len(self._todo_rows):
+            row = self._todo_rows[idx]
+            item = self._table.item(row, 3)
+            if item is not None and not item.text().startswith(i18n.t("Уже скопировано")):
+                item.setText(i18n.t("Уже скопировано"))
+                self._row_delegate.set_fraction(row, 1.0)
+                self._update_row(row)
 
     def _on_progress_bytes(
         self, done: int, grand: int, _name: str, file_done: int, file_size: int, todo_index: int
@@ -1243,6 +1254,15 @@ class MainWindow(QMainWindow):
         copying = busy and self._worker_was_copy
         self._card_edit.setEnabled(not busy)
         self._card_pick.setEnabled(not busy)
+        # D40 (owner): at open (no source yet) the source controls glow as
+        # the first step, exactly like the destination buttons do next.
+        source_highlight = not busy and not has_card
+        self._card_edit.setProperty("flowActive", source_highlight)
+        self._card_edit.style().unpolish(self._card_edit)
+        self._card_edit.style().polish(self._card_edit)
+        self._card_pick.setProperty("flowActive", source_highlight)
+        self._card_pick.style().unpolish(self._card_pick)
+        self._card_pick.style().polish(self._card_pick)
         dest_step = not busy and has_card and not self._root_locked
         self._create_root_btn.setEnabled(dest_step)
         self._choose_root_btn.setEnabled(dest_step)

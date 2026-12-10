@@ -170,6 +170,14 @@ versions match GitHub releases (tags). Every release updates this file.
   table used to lag until the next re-plan); sha256 verification now
   honours Cancel/Pause; English translations for unknown reasons; the
   daily-date test no longer breaks tomorrow.
+- **RU:** подсветка этапов и статус по ходу копирования (D40, владелец):
+  при открытии подсвечены поле источника и его «Выбрать…», кнопки
+  «Создать…»/«Выбрать…» назначения подсвечены заметнее; завершённый файл
+  сразу меняет статус на «Уже скопировано» прямо во время копирования.
+- **EN:** stage highlighting and mid-copy status (D40, owner): on open the
+  source field and its Browse button glow, the destination Create/Browse
+  buttons glow more visibly; a finished file flips to “Already copied”
+  immediately, mid-run.
 
 ### M2 — GUI v0.1 (2026-12-10)
 
