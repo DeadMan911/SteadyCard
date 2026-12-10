@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -62,7 +63,9 @@ UI_STRINGS: tuple[str, ...] = (
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown",
     "Производители камер",
     "Никогда не предлагать",
-    "Вотчер карт",
+    "Предлагать при вставке карты",
+    "Показывать диалог при вставке карты памяти; SSD не предлагаются",
+    "подпапки по устройствам внутри",
     "SteadyCard — карта",
     "Идёт подсчёт файлов…",
     " (нужен образец)",
@@ -129,6 +132,7 @@ class WorkerThread(QThread):
     """Background probe/copy; the GUI thread never blocks on disk work."""
 
     progressed = Signal(int, int, str)  # done, total, current file name
+    progressed_bytes = Signal(int, int, str)  # cumulative bytes, grand total, current file
     stage = Signal(str)
     confirm_requested = Signal(str, str, int, int)  # card name, root, files, bytes (D23)
     done_ok = Signal(object)  # CopyPlan (scan) | CopySummary (copy)
@@ -193,10 +197,14 @@ class WorkerThread(QThread):
             def progress(entry: PlanEntry) -> None:
                 self.progressed.emit(todo.index(entry) + 1, total, entry.source.name)
 
+            def progress_bytes(done: int, grand: int, entry: PlanEntry) -> None:
+                self.progressed_bytes.emit(done, grand, entry.source.name)
+
             summary = execute_copy(
                 plan,
                 verify=self._verify,
                 progress=progress,
+                progress_bytes=progress_bytes,
                 should_stop=lambda: self._stop,
             )
             if summary.cancelled:
@@ -245,6 +253,7 @@ class MainWindow(QMainWindow):
         self._plan: CopyPlan | None = None
         self._worker: WorkerThread | None = None
         self._watcher: WatcherThread | None = None
+        self._retiring_watchers: list[WatcherThread] = []  # stopped, still finishing
         self._dialog: CardDialog | None = None
         self._summary_dialog: CardDialog | None = None  # awaiting plan numbers (D23 race fix)
         self._queue: list[str] = []
@@ -314,9 +323,9 @@ class MainWindow(QMainWindow):
         self._choose_root_btn.clicked.connect(self._on_choose_root)
         body.addLayout(_row(self._create_root_btn, self._choose_root_btn, stretch_last=False))
 
-        proxy_caption = QLabel(i18n.t("Прокси (камеры)"), card)
-        proxy_caption.setObjectName("cardTitle")
-        body.addWidget(proxy_caption)
+        self._proxy_caption = QLabel(i18n.t("Прокси (камеры)"), card)
+        self._proxy_caption.setObjectName("cardTitle")
+        body.addWidget(self._proxy_caption)
         self._copy_proxy = QCheckBox(i18n.t("Переносить Proxy"), card)
         self._copy_proxy.setChecked(self._settings.copy_proxy)
         self._copy_proxy.toggled.connect(self._on_copy_proxy_toggled)
@@ -326,31 +335,26 @@ class MainWindow(QMainWindow):
         self._proxy_resolve.setEnabled(self._settings.copy_proxy)
         self._proxy_resolve.toggled.connect(self._on_proxy_resolve_toggled)
         body.addWidget(self._proxy_resolve)
-        self._proxy_hint = QLabel("", card)
-        self._proxy_hint.setObjectName("meta")
-        self._proxy_hint.setWordWrap(True)
-        body.addWidget(self._proxy_hint)
 
         self._verify_hashes = QCheckBox(i18n.t("Проверять sha256 копий"), card)
         self._verify_hashes.setChecked(self._settings.verify_hashes)
         self._verify_hashes.toggled.connect(self._on_verify_toggled)
         body.addWidget(self._verify_hashes)
 
-        self._watcher_check = QCheckBox(i18n.t("Вотчер карт"), card)
+        self._watcher_check = QCheckBox(i18n.t("Предлагать при вставке карты"), card)
         self._watcher_check.setChecked(self._settings.watch_enabled)
+        self._watcher_check.setToolTip(
+            i18n.t("Показывать диалог при вставке карты памяти; SSD не предлагаются")
+        )
         self._watcher_check.toggled.connect(self._on_watcher_toggled)
         body.addWidget(self._watcher_check)
 
         families_caption = QLabel(i18n.t("Производители камер"), card)
         families_caption.setObjectName("cardTitle")
-        body.addWidget(families_caption)
-        families_hint = QLabel(
-            i18n.t("Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown"),
-            card,
+        families_caption.setToolTip(
+            i18n.t("Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown")
         )
-        families_hint.setObjectName("meta")
-        families_hint.setWordWrap(True)
-        body.addWidget(families_hint)
+        body.addWidget(families_caption)
         self._family_checks: dict[str, QCheckBox] = {}
         for info in FAMILIES.values():
             check = QCheckBox(i18n.t(info.label), card)
@@ -364,17 +368,13 @@ class MainWindow(QMainWindow):
 
         date_caption = QLabel(i18n.t("Фильтр даты аудио"), card)
         date_caption.setObjectName("cardTitle")
-        body.addWidget(date_caption)
-        date_hint = QLabel(
+        date_caption.setToolTip(
             i18n.t(
                 "Оставить в плане только аудио за эту дату записи (из BWF); "
                 "видео копируется целиком; пусто = без фильтра"
-            ),
-            card,
+            )
         )
-        date_hint.setObjectName("meta")
-        date_hint.setWordWrap(True)
-        body.addWidget(date_hint)
+        body.addWidget(date_caption)
         self._date_edit = QLineEdit(card)
         self._date_edit.setPlaceholderText("YYYY-MM-DD")
         body.addWidget(self._date_edit)
@@ -436,6 +436,9 @@ class MainWindow(QMainWindow):
         self._status.setWordWrap(True)
         body.addStretch(1)
         body.addWidget(self._status)
+        self._progress = QProgressBar(column)
+        self._progress.setVisible(False)
+        body.addWidget(self._progress)
         return column
 
     # ---- behaviors ---------------------------------------------------------
@@ -505,14 +508,14 @@ class MainWindow(QMainWindow):
         self._update_proxy_hint()
 
     def _update_proxy_hint(self) -> None:
+        # D24: explanations live in tooltips, not in always-visible labels.
         if not self._settings.copy_proxy:
-            self._proxy_hint.setText(i18n.t("Прокси остаются на карте"))
+            text = i18n.t("Прокси остаются на карте")
         elif self._settings.proxy_resolve:
-            self._proxy_hint.setText(
-                i18n.t("Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)")
-            )
+            text = i18n.t("Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)")
         else:
-            self._proxy_hint.setText(i18n.t("Прокси: соседняя папка «<папка> SUB», имена без изменений"))
+            text = i18n.t("Прокси: соседняя папка «<папка> SUB», имена без изменений")
+        self._proxy_caption.setToolTip(text)
 
     def _on_verify_toggled(self, checked: bool) -> None:
         self._settings.verify_hashes = checked
@@ -540,10 +543,23 @@ class MainWindow(QMainWindow):
         watcher.start()
 
     def _stop_watcher(self) -> None:
-        if self._watcher is not None:
-            self._watcher.stop()
-            self._watcher.wait(2500)
-            self._watcher = None
+        watcher, self._watcher = self._watcher, None
+        if watcher is None:
+            return
+        watcher.stop()
+        if watcher.wait(2500):
+            return
+        # A diskutil call can outlast the grace period (10 s timeout inside
+        # read_volume_info). Never drop the last reference to a running
+        # QThread — that crashes the process; keep it until it finishes.
+        self._retiring_watchers.append(watcher)
+
+        def _retire() -> None:
+            if watcher in self._retiring_watchers:
+                self._retiring_watchers.remove(watcher)
+            watcher.deleteLater()
+
+        watcher.finished.connect(_retire)
 
     def _on_volume_offered(self, mount: str, verdict: str, reasons: list) -> None:  # noqa: ANN001
         name = Path(mount).name.strip().lower()
@@ -676,6 +692,8 @@ class MainWindow(QMainWindow):
         )
         self._worker.stage.connect(self._status.setText)
         self._worker.progressed.connect(self._on_progress)
+        self._worker.progressed_bytes.connect(self._on_progress_bytes)
+        self._progress.setRange(0, 0)  # indeterminate until byte totals arrive
         self._worker.confirm_requested.connect(self._on_confirm_requested)
         self._worker.done_ok.connect(self._on_worker_ok)
         self._worker.done_fail.connect(self._on_worker_fail)
@@ -689,7 +707,8 @@ class MainWindow(QMainWindow):
     def _ask_confirm_copy(self, card_name: str, root_str: str, files: int, total: int) -> bool:
         """D23 pre-copy confirmation (thin wrapper; tests patch this method)."""
         body = (
-            f"{i18n.t('Скопировать с карты')} «{card_name}» {i18n.t('в корень')} «{root_str}»:\n"
+            f"{i18n.t('Скопировать с карты')} «{card_name}» {i18n.t('в корень')} «{root_str}» "
+            f"({i18n.t('подпапки по устройствам внутри')}):\n"
             f"{files} {i18n.files_word(files)} · {i18n.format_size(total)}"
         )
         answer = QMessageBox.question(
@@ -703,6 +722,14 @@ class MainWindow(QMainWindow):
 
     def _on_progress(self, done: int, total: int, name: str) -> None:
         self._status.setText(f"{done}/{total} {i18n.files_word(total)} · {name}")
+
+    def _on_progress_bytes(self, done: int, total: int, name: str) -> None:
+        """D24: live byte progress — large files no longer copy in silence."""
+        if total > 0:
+            self._progress.setRange(0, total)
+            self._progress.setValue(done)
+        self._progress.setVisible(True)
+        self._status.setText(f"{i18n.format_size(done)} / {i18n.format_size(total)} · {name}")
 
     def _on_worker_ok(self, result: object) -> None:
         if isinstance(result, CopyPlan):
@@ -765,6 +792,7 @@ class MainWindow(QMainWindow):
         self._copy_btn.setEnabled(not busy)
         self._cancel_btn.setVisible(busy)
         self._report_btn.setEnabled(not busy)
+        self._progress.setVisible(busy)
 
     def _on_cancel(self) -> None:
         if self._worker is not None:
@@ -825,9 +853,11 @@ class MainWindow(QMainWindow):
         self._create_root_btn.setText(i18n.t("Создать…"))
         self._choose_root_btn.setText(i18n.t("Выбрать…"))
         self._card_pick.setText(i18n.t("Выбрать…"))
+        self._proxy_caption.setText(i18n.t("Прокси (камеры)"))
         self._copy_proxy.setText(i18n.t("Переносить Proxy"))
         self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve Studio"))
         self._verify_hashes.setText(i18n.t("Проверять sha256 копий"))
+        self._watcher_check.setText(i18n.t("Предлагать при вставке карты"))
         self._update_proxy_hint()
         self._root_locked_label.setText(i18n.t("Корень сессии заблокирован до перезапуска"))
         self._root_label.setText(str(self._root) if self._root else i18n.t("Корень не выбран"))

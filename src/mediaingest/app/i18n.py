@@ -45,7 +45,11 @@ _en: dict[str, str] = {
     "Отблагодарить 💛": "Donate 💛",
     "Я уже поддержал — больше не показывать": "I already supported — don't show again",
     "Закрыть": "Close",
-    "Вотчер карт": "Card watcher",
+    "Предлагать при вставке карты": "Offer on card insert",
+    "Показывать диалог при вставке карты памяти; SSD не предлагаются": (
+        "Show a dialog when a memory card is inserted; SSDs are never offered"
+    ),
+    "подпапки по устройствам внутри": "device subfolders inside",
     "SteadyCard — карта": "SteadyCard — card",
     "Идёт подсчёт файлов…": "Counting files…",
     " (нужен образец)": " (needs a sample)",

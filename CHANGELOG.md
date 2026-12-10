@@ -25,6 +25,15 @@ versions match GitHub releases (tags). Every release updates this file.
 - **EN:** copy master switch removed (D23, committee): every copy run now starts
   with a one-time confirmation (card, root, file count, volume); card dialog —
   “Scan” button, no stale summary numbers, plan table captioned with its card.
+- **RU:** видимый прогресс копирования — полоса и «байты/всего» по ходу, отмена
+  срабатывает внутри длинного файла (D24); подтверждение уточнено («подпапки по
+  устройствам внутри»); левая панель разгружена — описания убраны в подсказки,
+  «Вотчер карт» → «Предлагать при вставке карты»; починен краш при остановке
+  вотчера во время закрытия.
+- **EN:** visible copy progress — progress bar and “bytes/total” live, cancel
+  works mid-file (D24); confirmation clarified (“device subfolders inside”);
+  left panel decluttered — explanations moved to tooltips, “Card watcher” →
+  “Offer on card insert”; fixed a crash when stopping the watcher on close.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

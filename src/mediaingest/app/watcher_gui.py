@@ -1,7 +1,7 @@
 """GUI watcher layer (M3): background poller + one-at-a-time card dialogs.
 
 Safety contract (ARCHITECTURE §5): the heuristic never copies silently —
-every offered card is a dialog with [План] [Копировать] [Пропустить];
+every offered card is a dialog with [Сканировать] [Копировать] [Пропустить];
 multiple cards at once form a queue; empty-card and already-copied cards
 are filtered before the dialog; the operator's «never» list wins.
 """
@@ -67,6 +67,8 @@ class WatcherThread(QThread):
         for gone in sorted(self._seen - current):
             self.volume_removed.emit(gone)
         for fresh in sorted(current - self._seen):
+            if self._stop:
+                return  # shutdown must not wait out the whole volume list
             mount = Path(self._mount_root) / fresh
             verdict, reasons = self._classify(mount)
             if verdict == "ignore":
@@ -90,11 +92,11 @@ class WatcherThread(QThread):
 
 
 class CardDialog(QDialog):
-    """One card's offer: [План] [Копировать] [Пропустить] (+ never-list).
+    """One card's offer: [Сканировать] [Копировать] [Пропустить] (+ never-list).
 
-    A Paseo-styled card over the main window (not an OS window).  The copy
-    master switch stays in charge — without it «Копировать» is disabled and
-    the hint explains why.
+    A Paseo-styled card over the main window (not an OS window).  Copy is
+    enabled only once a session root is chosen (D23: no master switch —
+    the per-copy confirmation in the main window is the gate).
     """
 
     plan_requested = Signal()

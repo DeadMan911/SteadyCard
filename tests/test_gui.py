@@ -111,6 +111,38 @@ def test_copy_declined_at_confirm(qapp, card: Path, tmp_path: Path, store) -> No
     window.close()
 
 
+def test_progress_bytes_updates_bar(qapp, store) -> None:  # noqa: ANN001
+    """D24: byte progress drives the determinate progress bar and status."""
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window._on_progress_bytes(50, 100, "DJI_0001.MP4")
+    assert window._progress.maximum() == 100
+    assert window._progress.value() == 50
+    assert not window._progress.isHidden()
+    assert "50 B" in window._status.text()
+    window.close()
+    i18n.set_language("system")
+
+
+def test_confirm_text_mentions_subfolders(qapp, store, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+    """D24: the pre-copy question must not imply files land flat in the root."""
+    from PySide6.QtWidgets import QMessageBox
+
+    captured: dict[str, str] = {}
+
+    def fake_question(*args: object) -> QMessageBox.StandardButton:
+        captured["body"] = str(args[2])
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(fake_question))
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    assert window._ask_confirm_copy("CARDX", "/tmp/shoot", 3, 1000) is False
+    assert "подпапки" in captured["body"]
+    assert "CARDX" in captured["body"]
+    assert "/tmp/shoot" in captured["body"]
+    window.close()
+    i18n.set_language("system")
+
+
 def test_copy_flow_end_to_end(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
     root = tmp_path / "shoot"
     root.mkdir()

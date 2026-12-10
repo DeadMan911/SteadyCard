@@ -395,11 +395,39 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _copy_with_progress(
+    src: Path,
+    tmp: Path,
+    on_bytes: Callable[[int], None] | None,
+    should_stop: Callable[[], bool] | None,
+) -> bool:
+    """Chunked copy src→tmp (metadata via copystat, like copy2).
+
+    ``on_bytes`` receives bytes copied within this file after each chunk.
+    Returns False when ``should_stop`` fires mid-file (caller cleans up).
+    """
+    copied = 0
+    with src.open("rb") as fin, tmp.open("wb") as fout:
+        while True:
+            if should_stop is not None and should_stop():
+                return False
+            chunk = fin.read(1024 * 1024)
+            if not chunk:
+                break
+            fout.write(chunk)
+            copied += len(chunk)
+            if on_bytes is not None:
+                on_bytes(copied)
+    shutil.copystat(src, tmp)
+    return True
+
+
 def execute_copy(
     plan: CopyPlan,
     *,
     verify: bool = False,
     progress: Callable[[PlanEntry], None] | None = None,
+    progress_bytes: Callable[[int, int, PlanEntry], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
 ) -> CopySummary:
     """Copy planned files into the plan root; update ledger and write report.
@@ -409,8 +437,10 @@ def execute_copy(
     sha256 of source and copy must also match, and the digest is recorded in
     the ledger.  A mismatched copy is deleted, kept out of the ledger and
     reported as failed — the next run re-copies it, originals are never
-    touched either way.  ``should_stop`` is polled between files (GUI
-    cancel): already-copied work stays honest in the ledger.
+    touched either way.  ``should_stop`` is polled between files and inside
+    each file (GUI cancel): already-copied work stays honest in the ledger.
+    ``progress_bytes(done, total, entry)`` reports cumulative copied bytes
+    for a determinate progress bar (D24).
     """
     if plan.root is None:
         raise CopyError("корень не задан: копирование требует --root")
@@ -423,6 +453,8 @@ def execute_copy(
             raise CopyError(f"не хватает места: нужно {sum(e.size for e in todo)} байт, свободно {free}")
     ledger = _load_ledger(root)
     summary = CopySummary()
+    grand_total = sum(e.size for e in todo)
+    done_before = 0
     for entry in todo:
         if should_stop is not None and should_stop():
             summary.cancelled = True
@@ -430,13 +462,25 @@ def execute_copy(
         dest_dir = entry.dest.parent
         dest_dir.mkdir(parents=True, exist_ok=True)
         tmp = entry.dest.with_name(entry.dest.name + ".part")
+
+        def _entry_bytes(n: int, _before: int = done_before, _entry: PlanEntry = entry) -> None:
+            if progress_bytes is not None:
+                progress_bytes(min(_before + n, grand_total), grand_total, _entry)
+
         try:
-            shutil.copy2(entry.source, tmp)
-            _atomic_replace(tmp, entry.dest)
+            finished = _copy_with_progress(
+                entry.source, tmp, _entry_bytes if progress_bytes is not None else None, should_stop
+            )
+            if finished:
+                _atomic_replace(tmp, entry.dest)
         except OSError as exc:
             _cleanup_partial(entry.dest, tmp)
             summary.failed.append((entry, f"копирование не удалось: {exc}"))
             continue
+        if not finished:
+            _cleanup_partial(entry.dest, tmp)
+            summary.cancelled = True
+            break
         actual = _size_of(entry.dest)
         expected = _size_of(entry.source)
         if actual != expected:
@@ -472,6 +516,7 @@ def execute_copy(
         ledger[rel] = record
         _write_ledger(root, ledger)
         summary.copied.append(entry)
+        done_before += entry.size
         if progress is not None:
             progress(entry)
     _write_report(plan, summary)

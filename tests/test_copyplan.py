@@ -265,6 +265,38 @@ def test_verify_sha256_mismatch_deletes_copy(
     assert not list(root.rglob("*.WAV"))
 
 
+def test_execute_copy_reports_byte_progress(dji_card, tmp_path: Path) -> None:
+    """D24: cumulative byte progress is monotonic and ends at the grand total."""
+    card = dji_card()
+    root = tmp_path / "root"
+    plan = build_plan(card, root)
+    seen: list[tuple[int, int]] = []
+    summary = execute_copy(plan, progress_bytes=lambda d, t, e: seen.append((d, t)))
+    assert summary.ok
+    grand = sum(e.size for e in plan.copy_entries())
+    assert seen, "byte progress must be reported"
+    assert all(t == grand for _, t in seen)
+    assert seen == sorted(seen)
+    assert seen[-1][0] == grand
+
+
+def test_execute_copy_cancel_mid_file(dji_card, tmp_path: Path) -> None:
+    """D24: stop during a file cleans the partial and stays out of the ledger."""
+    card = dji_card()
+    root = tmp_path / "root"
+    plan = build_plan(card, root)
+    stop = {"on": False}
+
+    def on_bytes(done: int, total: int, entry) -> None:  # noqa: ANN001
+        stop["on"] = True
+
+    summary = execute_copy(plan, progress_bytes=on_bytes, should_stop=lambda: stop["on"])
+    assert summary.cancelled
+    assert summary.copied == []
+    assert not list(root.rglob("*.part"))
+    assert not list(root.rglob("DJI_0001.MP4"))
+
+
 def test_copy_cancel_between_files(dji_card, tmp_path: Path) -> None:
     """GUI cancel: stop between files, ledger stays honest, nothing torn."""
     card = dji_card()
