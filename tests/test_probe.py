@@ -75,6 +75,29 @@ def test_wav_probe(tmp_path: Path) -> None:
     assert "у звука нет разрешения" in (result.resolution_reason or "")
 
 
+def test_wav_bext_originator_gives_model(tmp_path: Path) -> None:
+    """Live-verified 2026-12-10 (owner's Zoom F3 card): Originator = "ZOOM F3"."""
+    import struct
+
+    from .conftest import _wave_chunk
+
+    path = tmp_path / "ZOOM_F3_MIC_001.WAV"
+    fmt = struct.pack("<HHIIHH", 1, 2, 48000, 48000 * 6, 6, 32)
+    bext = b"\x00" * 256 + b"ZOOM F3".ljust(32, b"\x00") + b"2026-11-20" + b"16:58:56" + b"\x00" * 264
+    body = (
+        b"WAVE" + _wave_chunk(b"fmt ", fmt) + _wave_chunk(b"bext", bext) + _wave_chunk(b"data", b"\x00" * 32)
+    )
+    path.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+
+    result = probe_file(path)
+    assert result.profile.device.vendor == "Zoom"
+    assert result.profile.device.model == "F3"
+    assert result.model_reason is None
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "rec1 f3 32bit"
+
+
 def test_bwf_bext_detected(tmp_path: Path) -> None:
     """BWF = WAV with ``bext``; date parsed, model stays honestly unknown."""
     path = tmp_path / "REC_0002.BWF"

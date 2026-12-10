@@ -192,11 +192,13 @@ def model_token(model: str | None) -> str:
         return "unknown"
     aliased = _MODEL_ALIAS_RE.sub(lambda m: f"a7s{m.group(1)}", model.strip())
     aliased = _FX_MODEL_ALIAS_RE.sub(lambda m: f"fx{m.group(1)}", aliased)
+    aliased = _ZOOM_MODEL_ALIAS_RE.sub("", aliased)  # live 2026-12-10: "ZOOM F3" → f3
     return _slug(aliased) or "unknown"
 
 
 _MODEL_ALIAS_RE: Final = re.compile(r"^ILCE-7SM(\d)$", re.IGNORECASE)
 _FX_MODEL_ALIAS_RE: Final = re.compile(r"^ILME-FX(\d+)$", re.IGNORECASE)
+_ZOOM_MODEL_ALIAS_RE: Final = re.compile(r"^ZOOM\s+", re.IGNORECASE)
 
 
 def folder_name(profile: FileProfile, number: int) -> str:

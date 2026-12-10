@@ -115,7 +115,7 @@ def test_gamma_short_token(label: str | None, expected: str) -> None:
 def test_model_token() -> None:
     assert model_token("FX3") == "fx3"
     assert model_token("ILME-A7S3") == "ilmea7s3"
-    assert model_token("Zoom F3") == "zoomf3"
+    assert model_token("Zoom F3") == "f3"  # live alias 2026-12-10: ZOOM prefix stripped
     assert model_token(None) == "unknown"
     assert model_token("///") == "unknown"
 
@@ -143,14 +143,14 @@ def test_video_folder_name_has_no_channels_suffix() -> None:
 
 
 def test_audio_folder_name_uses_bit_depth() -> None:
-    assert folder_name(_audio(device=F3), 1) == "rec1 zoomf3 32bit"
+    assert folder_name(_audio(device=F3), 1) == "rec1 f3 32bit"
 
 
 def test_unknowns_render_as_unknown_token() -> None:
     profile = _video(gamma=None, width=None, height=None, channels=None)
     assert folder_name(profile, 3) == "cam3 fx3 unknown unknown"
     audio = _audio(bit_depth=None, channels=None)
-    assert folder_name(audio, 2) == "rec2 zoomh6 unknown"
+    assert folder_name(audio, 2) == "rec2 h6 unknown"
 
 
 def test_unknown_kind_uses_dev_prefix() -> None:
@@ -194,8 +194,8 @@ def test_audio_grouping_by_bit_depth_and_channels() -> None:
     profiles = [_audio("a.wav"), _audio("b.wav"), _audio("c.wav", bit_depth=24)]
     folders = plan_folders(profiles)
     assert len(folders) == 2
-    assert folders[group_key(profiles[0])] == "rec1 zoomh6 32bit"
-    assert folders[group_key(profiles[2])] == "rec1 zoomh6 24bit"
+    assert folders[group_key(profiles[0])] == "rec1 h6 32bit"
+    assert folders[group_key(profiles[2])] == "rec1 h6 24bit"
 
 
 def test_different_channel_groups_render_same_name() -> None:

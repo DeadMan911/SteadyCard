@@ -126,6 +126,16 @@ def probe_file(
 
     gamma_label, gamma_source, gamma_reason = _probe_gamma(p, enabled_families)
     vendor, model, serial, model_reason = _probe_identity(p)
+    if kind is MediaKind.AUDIO and suffix in {".wav", ".bwf"} and model is None:
+        originator = _read_bext_originator(p)
+        if originator:
+            # Live-verified (Zoom F3 card, 2026-12-10): BWF Originator carries
+            # the recorder model ("ZOOM F3"); vendor prefix split off.
+            if originator.upper().startswith("ZOOM"):
+                vendor, model = "Zoom", originator[4:].strip()
+            else:
+                model = originator
+            model_reason = None
     if vendor is None and kind is MediaKind.AUDIO:
         model_reason = model_reason or "WAV/BWF-заголовок не содержит модели устройства"
 
@@ -430,6 +440,28 @@ def _probe_iso_audio(p: Path) -> tuple[int | None, int | None, int | None, str |
 
 
 # ---- WAV/BWF ---------------------------------------------------------------
+
+
+def _read_bext_originator(p: Path) -> str | None:
+    """BWF ``bext Originator`` (recorder model, EBU Tech 3285) or ``None``."""
+    try:
+        with p.open("rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            pos = 12
+            while pos + 8 <= size:
+                fh.seek(pos)
+                chunk_head = fh.read(8)
+                if len(chunk_head) < 8:
+                    break
+                cid, csize = struct.unpack("<4sI", chunk_head)
+                if cid == b"bext" and csize >= 338:
+                    originator = fh.read(288)[256:288].rstrip(b"\x00").decode("ascii", "replace").strip()
+                    return originator or None
+                pos += 8 + csize + (csize & 1)
+    except OSError:
+        return None
+    return None
 
 
 def _probe_wav(p: Path) -> tuple[int | None, int | None, int | None, str | None, str | None]:
