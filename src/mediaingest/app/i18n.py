@@ -45,6 +45,16 @@ _en: dict[str, str] = {
     "Мастер «Копировать» включён: кнопка «Копировать» активна": (
         "Copy master is on: the Copy button is enabled"
     ),
+    "Прокси (камеры)": "Proxies (camera)",
+    "Переносить Proxy": "Transfer proxies",
+    "Формат DaVinci Resolve Studio": "DaVinci Resolve Studio layout",
+    "Прокси остаются на карте": "Proxies stay on the card",
+    "Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)": (
+        "Proxies: <master folder>/Proxy/<master name> (proxy's own extension)"
+    ),
+    "Прокси: соседняя папка «<папка> SUB», имена без изменений": (
+        'Proxies: sibling folder "<folder> SUB", names unchanged'
+    ),
     "Семейства детекта": "Detect families",
     "Сканировать": "Scan",
     "Копировать": "Copy",

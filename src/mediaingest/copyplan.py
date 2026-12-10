@@ -22,7 +22,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .headers import ProbeResult, probe_file
-from .naming import MediaKind, group_key, is_sidecar_of, model_token, plan_folders
+from .naming import (
+    MediaKind,
+    group_key,
+    is_proxy_file,
+    is_sidecar_of,
+    model_token,
+    plan_folders,
+    proxy_original_stem,
+)
 
 __all__ = [
     "LEDGER_NAME",
@@ -57,6 +65,7 @@ class PlanEntry:
     unknown_reasons: dict[str, str] = field(default_factory=dict)
     is_sidecar: bool = False  # service XML travelling with its video file
     device_label: str = "unknown"  # short model token for the plan table
+    is_proxy: bool = False  # camera proxy (Sony SUB / S<NN> tail)
 
 
 @dataclass
@@ -79,13 +88,23 @@ def build_plan(
     *,
     enabled_families: frozenset[str] | None = None,
     date_filter: str | None = None,
+    proxy_mode: str = "off",
 ) -> CopyPlan:
     """Group a card into contract folders; resolve collisions when root given.
 
     ``date_filter`` (``YYYY-MM-DD``) applies to audio recordings (``rec``):
     proven BWF ``bext OriginationDate`` must match or the file is skipped
     with a reason — recorder cards mix sessions, video is copied in full.
+
+    ``proxy_mode`` (owner decision 2026-12-10, applies to all video formats):
+    ``off`` — proxies stay on the card (skip with reason); ``sub`` — proxies
+    unchanged into a sibling folder ``<original folder> SUB``; ``resolve`` —
+    DaVinci Resolve Studio layout: ``<original folder>/Proxy/<original
+    name>.<proxy ext>`` (proxy renamed to the master clip's name, its own
+    extension kept).
     """
+    if proxy_mode not in {"off", "sub", "resolve"}:
+        raise ValueError(f"proxy_mode must be off/sub/resolve, got: {proxy_mode}")
     card = Path(card)
     root = Path(root) if root is not None else None
     if date_filter is not None:
@@ -102,8 +121,11 @@ def build_plan(
     existing_names: dict[Path, set[str]] = {}
 
     plan = CopyPlan(card=card, root=root)
+    masters: dict[str, PlanEntry] = {}
     for result in probed:
         profile = result.profile
+        if profile.kind is MediaKind.VIDEO and is_proxy_file(profile.path):
+            continue  # proxies are planned in a second pass, against masters
         folder = folders_by_key[group_key(profile)]
         action, reason = "copy", None
         size = _size_of(profile.path)
@@ -149,7 +171,95 @@ def build_plan(
             plan.entries.extend(
                 _sidecar_entries(card, root, profile.path, folder, ledger, existing_names, device)
             )
+        masters[profile.path.stem.lower()] = entry
+    plan.entries.extend(_proxy_entries(probed, plan, masters, root, proxy_mode, ledger, card, existing_names))
     return plan
+
+
+def _proxy_entries(
+    probed: list[ProbeResult],
+    plan: CopyPlan,
+    masters: dict[str, PlanEntry],
+    root: Path | None,
+    proxy_mode: str,
+    ledger: dict[str, dict[str, object]],
+    card: Path,
+    existing_names: dict[Path, set[str]],
+) -> list[PlanEntry]:
+    """Second pass: proxies ride with their master clips (owner rule 2026-12-10).
+
+    ``sub`` — sibling folder ``<master folder> SUB``, proxy names unchanged;
+    ``resolve`` — ``<master folder>/Proxy/<master name>.<proxy ext>`` so
+    DaVinci Resolve Studio picks the proxies up (master name, proxy's own
+    extension).  A proxy whose master is not on this card is skipped with a
+    reason — renaming it would strand it without a master.
+    """
+    entries: list[PlanEntry] = []
+    for result in probed:
+        profile = result.profile
+        if not (profile.kind is MediaKind.VIDEO and is_proxy_file(profile.path)):
+            continue
+        size = _size_of(profile.path)
+        if proxy_mode == "off":
+            entries.append(
+                PlanEntry(
+                    source=profile.path,
+                    dest=profile.path,
+                    folder="",
+                    action="skip-proxy",
+                    reason="перенос прокси выключен в опциях",
+                    size=size,
+                    device_label=model_token(profile.device.model),
+                    is_proxy=True,
+                )
+            )
+            continue
+        master = masters.get(proxy_original_stem(profile.path).lower())
+        if master is None:
+            entries.append(
+                PlanEntry(
+                    source=profile.path,
+                    dest=profile.path,
+                    folder="",
+                    action="skip-proxy",
+                    reason="оригинал для прокси не найден на карте",
+                    size=size,
+                    device_label=model_token(profile.device.model),
+                    is_proxy=True,
+                )
+            )
+            continue
+        folder = master.folder
+        action, reason = "copy", None
+        if root is None:
+            dest = profile.path
+        else:
+            if proxy_mode == "resolve":
+                dest_dir = root / folder / "Proxy"
+                name = f"{proxy_original_stem(profile.path)}{profile.path.suffix}"
+            else:
+                dest_dir = root / f"{folder} SUB"
+                name = profile.path.name
+            ledger_hit = _ledger_match(ledger, card, profile.path, size)
+            if ledger_hit is not None and (root / ledger_hit).is_file():
+                dest = root / ledger_hit
+                action, reason = "already-copied", "уже скопирован (ledger)"
+            else:
+                dest = dest_dir / _free_name(dest_dir, name, existing_names)
+        entry = PlanEntry(
+            source=profile.path,
+            dest=dest,
+            folder=folder,
+            action=action,
+            reason=reason,
+            size=size,
+            device_label=model_token(profile.device.model),
+            is_proxy=True,
+        )
+        entries.append(entry)
+        if action == "copy":
+            plan.total_bytes += size
+    return entries
 
 
 def _sidecar_entries(
@@ -397,7 +507,8 @@ def _write_report(plan: CopyPlan, summary: CopySummary) -> None:
         f"Корень: {plan.root}",
         f"Скопировано: {len(copied)} файл(ов), пропущено (already-copied): "
         f"{len([e for e in plan.entries if e.action == 'already-copied'])}, "
-        f"не скопировано по дате: {len([e for e in plan.entries if e.action == 'skip-date'])}",
+        f"не скопировано по дате: {len([e for e in plan.entries if e.action == 'skip-date'])}, "
+        f"прокси не перенесены: {len([e for e in plan.entries if e.action == 'skip-proxy'])}",
         f"Проверка размеров копий: OK {len(copied)}, ошибок {len(summary.failed)}",
         "",
     ]
@@ -407,10 +518,22 @@ def _write_report(plan: CopyPlan, summary: CopySummary) -> None:
             if entry.folder != folder:
                 continue
             if entry.action == "copy":
-                label = "копия (служебный XML)" if entry.is_sidecar else "копия"
-                lines.append(f"  {label}:  {entry.source.name} -> {entry.dest.name}")
+                if entry.is_sidecar:
+                    label = "копия (служебный XML)"
+                elif entry.is_proxy:
+                    label = "копия (прокси)"
+                else:
+                    label = "копия"
+                target = entry.dest.relative_to(plan.root).as_posix()
+                lines.append(f"  {label}:  {entry.source.name} -> {target}")
             else:
                 lines.append(f"  пропуск: {entry.source.name} ({entry.reason})")
+        lines.append("")
+    skipped_proxies = [e for e in plan.entries if e.action == "skip-proxy"]
+    if skipped_proxies:
+        lines.append("Прокси не перенесены:")
+        for entry in skipped_proxies:
+            lines.append(f"  {entry.source.name}: {entry.reason}")
         lines.append("")
     if summary.failed:
         lines.append("Ошибки копирования (в ledger не записаны, перезапуск перескопирует):")

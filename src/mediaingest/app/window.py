@@ -65,6 +65,12 @@ UI_STRINGS: tuple[str, ...] = (
     "Мастер «Копировать»",
     "Мастер «Копировать» выключен: план работает, копирование нет",
     "Мастер «Копировать» включён: кнопка «Копировать» активна",
+    "Прокси (камеры)",
+    "Переносить Proxy",
+    "Формат DaVinci Resolve Studio",
+    "Прокси остаются на карте",
+    "Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)",
+    "Прокси: соседняя папка «<папка> SUB», имена без изменений",
     "Семейства детекта",
     "Язык интерфейса",
     "Сканировать",
@@ -109,12 +115,14 @@ class WorkerThread(QThread):
         root: Path | None,
         families: frozenset[str],
         date_filter: str | None,
+        proxy_mode: str = "off",
     ) -> None:
         super().__init__()
         self._card = card
         self._root = root
         self._families = families
         self._date_filter = date_filter
+        self._proxy_mode = proxy_mode
         self._stop = False
 
     def cancel(self) -> None:
@@ -128,6 +136,7 @@ class WorkerThread(QThread):
                 self._root,
                 enabled_families=self._families,
                 date_filter=self._date_filter,
+                proxy_mode=self._proxy_mode,
             )
             if self._root is None:
                 self.done_ok.emit(plan)
@@ -239,6 +248,23 @@ class MainWindow(QMainWindow):
         self._master_hint.setObjectName("meta")
         self._master_hint.setWordWrap(True)
         body.addWidget(self._master_hint)
+
+        proxy_caption = QLabel(i18n.t("Прокси (камеры)"), card)
+        proxy_caption.setObjectName("cardTitle")
+        body.addWidget(proxy_caption)
+        self._copy_proxy = QCheckBox(i18n.t("Переносить Proxy"), card)
+        self._copy_proxy.setChecked(self._settings.copy_proxy)
+        self._copy_proxy.toggled.connect(self._on_copy_proxy_toggled)
+        body.addWidget(self._copy_proxy)
+        self._proxy_resolve = QCheckBox(i18n.t("Формат DaVinci Resolve Studio"), card)
+        self._proxy_resolve.setChecked(self._settings.proxy_resolve)
+        self._proxy_resolve.setEnabled(self._settings.copy_proxy)
+        self._proxy_resolve.toggled.connect(self._on_proxy_resolve_toggled)
+        body.addWidget(self._proxy_resolve)
+        self._proxy_hint = QLabel("", card)
+        self._proxy_hint.setObjectName("meta")
+        self._proxy_hint.setWordWrap(True)
+        body.addWidget(self._proxy_hint)
 
         families_caption = QLabel(i18n.t("Семейства детекта"), card)
         families_caption.setObjectName("cardTitle")
@@ -385,6 +411,35 @@ class MainWindow(QMainWindow):
         if chosen:
             self._card_edit.setText(chosen)
 
+    def _on_copy_proxy_toggled(self, checked: bool) -> None:
+        self._settings.copy_proxy = checked
+        self._proxy_resolve.setEnabled(checked)
+        if not checked:
+            self._settings.proxy_resolve = False
+            self._proxy_resolve.setChecked(False)
+        self._save_settings()
+        self._update_proxy_hint()
+
+    def _on_proxy_resolve_toggled(self, checked: bool) -> None:
+        self._settings.proxy_resolve = checked
+        self._save_settings()
+        self._update_proxy_hint()
+
+    def _update_proxy_hint(self) -> None:
+        if not self._settings.copy_proxy:
+            self._proxy_hint.setText(i18n.t("Прокси остаются на карте"))
+        elif self._settings.proxy_resolve:
+            self._proxy_hint.setText(
+                i18n.t("Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)")
+            )
+        else:
+            self._proxy_hint.setText(i18n.t("Прокси: соседняя папка «<папка> SUB», имена без изменений"))
+
+    def _proxy_mode(self) -> str:
+        if not self._settings.copy_proxy:
+            return "off"
+        return "resolve" if self._settings.proxy_resolve else "sub"
+
     def _on_master_toggled(self, checked: bool) -> None:
         self._settings.copy_enabled = checked
         self._save_settings()
@@ -442,7 +497,9 @@ class MainWindow(QMainWindow):
 
     def _start_worker(self, card: Path, root: Path | None) -> None:
         self._set_busy(True)
-        self._worker = WorkerThread(card, root, self._enabled_families(), self._date_filter())
+        self._worker = WorkerThread(
+            card, root, self._enabled_families(), self._date_filter(), self._proxy_mode()
+        )
         self._worker.stage.connect(self._status.setText)
         self._worker.progressed.connect(self._on_progress)
         self._worker.done_ok.connect(self._on_worker_ok)
@@ -492,6 +549,7 @@ class MainWindow(QMainWindow):
             self._root,
             enabled_families=self._enabled_families(),
             date_filter=self._date_filter(),
+            proxy_mode=self._proxy_mode(),
         )
         self._plan = plan
         self._fill_table(plan)
@@ -543,6 +601,8 @@ class MainWindow(QMainWindow):
                 action = f"skip ({entry.reason})"
             if entry.is_sidecar:
                 action += " · XML"
+            if entry.is_proxy:
+                action += " · прокси"
             for facet, reason in sorted(entry.unknown_reasons.items()):
                 action += f" · {facet}: {reason}"
             item = QTableWidgetItem(action)
@@ -562,6 +622,9 @@ class MainWindow(QMainWindow):
         self._choose_root_btn.setText(i18n.t("Выбрать…"))
         self._card_pick.setText(i18n.t("Выбрать…"))
         self._master_copy.setText(i18n.t("Мастер «Копировать»"))
+        self._copy_proxy.setText(i18n.t("Переносить Proxy"))
+        self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve Studio"))
+        self._update_proxy_hint()
         self._root_locked_label.setText(i18n.t("Корень сессии заблокирован до перезапуска"))
         self._root_label.setText(str(self._root) if self._root else i18n.t("Корень не выбран"))
         self._master_hint.setText(

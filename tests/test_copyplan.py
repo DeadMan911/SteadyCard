@@ -10,7 +10,7 @@ import pytest
 from mediaingest import copyplan
 from mediaingest.copyplan import CopyError, build_plan, check_free_space, execute_copy
 
-from .conftest import make_wav_bytes
+from .conftest import make_dji_mp4_bytes, make_wav_bytes
 
 
 def test_two_serials_two_folders(dji_card) -> None:
@@ -246,3 +246,71 @@ def test_copy_cancel_between_files(dji_card, tmp_path: Path) -> None:
     ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
     assert len(ledger["entries"]) == len(summary.copied)
     assert not any(p.name.endswith(".part") for p in root.rglob("*"))
+
+
+# ---- proxies (owner decisions 2026-12-10) -----------------------------------
+
+
+@pytest.fixture
+def proxy_card(tmp_path: Path) -> Path:
+    """Sony-style card: CLIP masters + SUB proxies (live-verified layout)."""
+    card = tmp_path / "card"
+    clip = card / "M4ROOT" / "CLIP"
+    sub = card / "M4ROOT" / "SUB"
+    clip.mkdir(parents=True)
+    sub.mkdir(parents=True)
+    (clip / "Air9265.MP4").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9X2"))
+    (sub / "Air9265S03.MP4").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9X2"))
+    (sub / "Air9999S03.MP4").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9X2"))  # orphan
+    return card
+
+
+def test_proxy_detection_and_master_stem() -> None:
+    from mediaingest.naming import is_proxy_file, proxy_original_stem
+
+    assert is_proxy_file(Path("/x/M4ROOT/SUB/Air9265S03.MP4"))
+    assert is_proxy_file(Path("/x/ANY/Air9265S03.MP4"))  # tail S<NN> works outside SUB too
+    assert not is_proxy_file(Path("/x/M4ROOT/CLIP/Air9265.MP4"))
+    assert proxy_original_stem(Path("Air9265S03.MP4")) == "Air9265"
+
+
+def test_proxies_stay_by_default(proxy_card: Path) -> None:
+    plan = build_plan(proxy_card)
+    proxies = [e for e in plan.entries if e.is_proxy]
+    assert proxies
+    assert all(e.action == "skip-proxy" for e in proxies)
+
+
+def test_proxy_sub_mode_sibling_folder(proxy_card: Path, tmp_path: Path) -> None:
+    card = proxy_card
+    root = tmp_path / "root"
+    plan = build_plan(card, root, proxy_mode="sub")
+    proxy = next(e for e in plan.entries if e.is_proxy and e.source.name == "Air9265S03.MP4")
+    assert proxy.action == "copy"
+    assert proxy.dest.parent.name == "cam1 pocket4p dlog 4K SUB"
+    assert proxy.dest.name == "Air9265S03.MP4"  # unchanged
+    summary = execute_copy(plan)
+    assert summary.ok
+    assert (root / "cam1 pocket4p dlog 4K SUB" / "Air9265S03.MP4").is_file()
+
+
+def test_proxy_resolve_mode(proxy_card: Path, tmp_path: Path) -> None:
+    card = proxy_card
+    root = tmp_path / "root"
+    plan = build_plan(card, root, proxy_mode="resolve")
+    proxy = next(e for e in plan.entries if e.is_proxy and e.source.name == "Air9265S03.MP4")
+    assert proxy.action == "copy"
+    assert proxy.dest.parent == root / "cam1 pocket4p dlog 4K" / "Proxy"
+    assert proxy.dest.name == "Air9265.MP4"  # renamed to the master's name
+    summary = execute_copy(plan)
+    assert summary.ok
+    assert (root / "cam1 pocket4p dlog 4K" / "Proxy" / "Air9265.MP4").is_file()
+    report = (root / copyplan.REPORT_NAME).read_text(encoding="utf-8")
+    assert "копия (прокси):" in report and "Proxy/Air9265.MP4" in report
+
+
+def test_orphan_proxy_is_skipped_with_reason(proxy_card: Path) -> None:
+    plan = build_plan(proxy_card, proxy_mode="sub")
+    orphan = next(e for e in plan.entries if e.source.name == "Air9999S03.MP4")
+    assert orphan.action == "skip-proxy"
+    assert "не найден" in (orphan.reason or "")

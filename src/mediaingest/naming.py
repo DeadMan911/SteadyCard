@@ -32,7 +32,9 @@ __all__ = [
     "folder_name",
     "gamma_short_token",
     "group_key",
+    "is_proxy_file",
     "is_sidecar_of",
+    "proxy_original_stem",
     "model_token",
     "plan_folders",
     "resolution_class",
@@ -43,6 +45,27 @@ _ILLEGAL: Final = re.compile(r'[\\/:*?"<>|]')
 _WHITESPACE: Final = re.compile(r"\s+")
 _SLUG_STRIP: Final = re.compile(r"[^0-9a-z]+")
 _SIDECAR_TAIL_RE: Final = re.compile(r"(?:M\d+|[ _-]?\d+)?", re.IGNORECASE)
+
+
+def is_proxy_file(path: Path) -> bool:
+    """Is this video a proxy (sub camera copy), not a master clip?
+
+    Live-verified (owner's Sony XAVC-S card, 2026-12-10): proxies live in a
+    ``SUB`` directory and carry an ``S<NN>`` name tail
+    (``Air9471S03.MP4`` ↔ original ``Air9471.MP4``).  The rule applies to any
+    video container; other vendors' proxy markers stay NEEDS_SAMPLE.
+    """
+    if path.parent.name.upper() == "SUB":
+        return True
+    return bool(_PROXY_TAIL_RE.search(path.stem))
+
+
+_PROXY_TAIL_RE: Final = re.compile(r"S\d{2}$", re.IGNORECASE)
+
+
+def proxy_original_stem(path: Path) -> str:
+    """Master-clip stem of a proxy (``Air9471S03`` → ``Air9471``)."""
+    return _PROXY_TAIL_RE.sub("", path.stem)
 
 
 def is_sidecar_of(video: Path, candidate: Path) -> bool:

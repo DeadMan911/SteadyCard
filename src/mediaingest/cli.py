@@ -26,10 +26,14 @@ def _plan_line(entry: PlanEntry) -> str:
         parts.append("  [already-copied]")
     elif entry.action == "skip-date":
         parts.append(f"  [skip: {entry.reason}]")
+    elif entry.action == "skip-proxy":
+        parts.append(f"  [skip-proxy: {entry.reason}]")
     elif entry.dest.name != entry.source.name:
         parts.append(f"  [{entry.dest.name}]")
     if entry.is_sidecar:
         parts.append("  [служебный XML]")
+    if entry.is_proxy:
+        parts.append("  [прокси]")
     for facet, reason in sorted(entry.unknown_reasons.items()):
         parts.append(f"  [{facet}: {reason}]")
     return "".join(parts)
@@ -40,23 +44,35 @@ def _print_plan(plan: CopyPlan) -> None:
         print(_plan_line(entry))
     total = sum(e.size for e in plan.copy_entries())
     skipped = sum(1 for e in plan.entries if e.action == "skip-date")
+    skipped_proxy = sum(1 for e in plan.entries if e.action == "skip-proxy")
     copied_before = sum(1 for e in plan.entries if e.action == "already-copied")
     print(
         f"{len(plan.entries)} файл(ов), {len(plan.folders)} папка(и), "
         f"к копированию {total} байт, already-copied {copied_before}, "
-        f"skip-date {skipped}"
+        f"skip-date {skipped}, skip-proxy {skipped_proxy}"
     )
 
 
-def _scan(card: Path, *, date_filter: str | None = None) -> int:
-    plan = build_plan(card, None, enabled_families=default_families(), date_filter=date_filter)
+def _scan(card: Path, *, date_filter: str | None = None, proxy_mode: str = "off") -> int:
+    plan = build_plan(
+        card, None, enabled_families=default_families(), date_filter=date_filter, proxy_mode=proxy_mode
+    )
     print("Сухой план (копирование не выполнялось):")
     _print_plan(plan)
     return 0
 
 
-def _copy(card: Path, root: Path, *, assume_yes: bool, date_filter: str | None = None) -> int:
-    plan = build_plan(card, root, enabled_families=default_families(), date_filter=date_filter)
+def _copy(
+    card: Path,
+    root: Path,
+    *,
+    assume_yes: bool,
+    date_filter: str | None = None,
+    proxy_mode: str = "off",
+) -> int:
+    plan = build_plan(
+        card, root, enabled_families=default_families(), date_filter=date_filter, proxy_mode=proxy_mode
+    )
     print(f"План для корня {root}:")
     _print_plan(plan)
     todo = plan.copy_entries()
@@ -93,25 +109,43 @@ def main(argv: list[str] | None = None) -> int:
     scan_parser = sub.add_parser("scan", help="print dry-run folder plan for a card/folder")
     scan_parser.add_argument("path", type=Path, help="card root or folder to scan")
     scan_parser.add_argument("--date", type=str, help="audio date filter (YYYY-MM-DD, BWF bext date)")
+    scan_parser.add_argument(
+        "--proxy",
+        choices=["sub", "resolve"],
+        help="transfer proxies: sub = <folder> SUB unchanged, resolve = Resolve Studio Proxy layout",
+    )
     copy_parser = sub.add_parser("copy", help="plan and copy a card into a session root")
     copy_parser.add_argument("path", type=Path, help="card root or folder to copy from")
     copy_parser.add_argument("--root", type=Path, help="session root (required for real copying)")
     copy_parser.add_argument("--yes", action="store_true", help="skip the interactive confirmation")
     copy_parser.add_argument("--date", type=str, help="audio date filter (YYYY-MM-DD, BWF bext date)")
+    copy_parser.add_argument(
+        "--proxy",
+        choices=["sub", "resolve"],
+        help="transfer proxies: sub = <folder> SUB unchanged, resolve = Resolve Studio Proxy layout",
+    )
     args = parser.parse_args(argv)
     if args.command == "scan":
         if not args.path.is_dir():
             parser.error(f"not a directory: {args.path}")
-        return _scan(args.path, date_filter=args.date)
+        return _scan(args.path, date_filter=args.date, proxy_mode=args.proxy or "off")
     if args.command == "copy":
         if not args.path.is_dir():
             parser.error(f"not a directory: {args.path}")
         if args.root is None:
-            plan = build_plan(args.path, None, enabled_families=default_families(), date_filter=args.date)
+            plan = build_plan(
+                args.path,
+                None,
+                enabled_families=default_families(),
+                date_filter=args.date,
+                proxy_mode=args.proxy or "off",
+            )
             print("Корень не задан — только план (копирования не было):")
             _print_plan(plan)
             return 0
-        return _copy(args.path, args.root, assume_yes=args.yes, date_filter=args.date)
+        return _copy(
+            args.path, args.root, assume_yes=args.yes, date_filter=args.date, proxy_mode=args.proxy or "off"
+        )
     parser.error(f"unknown command: {args.command}")
     return 2
 

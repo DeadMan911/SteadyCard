@@ -27,6 +27,8 @@ class GuiSettings:
     language: str = "system"
     copy_enabled: bool = False  # master switch for real copies (plan-only by default)
     root_path: str = ""
+    copy_proxy: bool = False  # owner decision 2026-12-10: proxies stay unless enabled
+    proxy_resolve: bool = False  # Resolve Studio layout (needs copy_proxy)
 
     # ---- persistence -----------------------------------------------------
     @classmethod
@@ -36,6 +38,8 @@ class GuiSettings:
             language=str(store.value("options/language", "system") or "system"),
             copy_enabled=bool(store.value("options/copy_enabled", False, type=bool)),
             root_path=str(store.value("options/root_path", "") or ""),
+            copy_proxy=bool(store.value("options/copy_proxy", False, type=bool)),
+            proxy_resolve=bool(store.value("options/proxy_resolve", False, type=bool)),
         )
 
     def save(self, store: QSettings | None = None) -> None:
@@ -44,4 +48,6 @@ class GuiSettings:
         store.setValue("options/language_user_set", True)
         store.setValue("options/copy_enabled", self.copy_enabled)
         store.setValue("options/root_path", self.root_path)
+        store.setValue("options/copy_proxy", self.copy_proxy)
+        store.setValue("options/proxy_resolve", self.proxy_resolve)
         store.sync()
