@@ -20,8 +20,8 @@ LANGUAGES: tuple[tuple[str, str], ...] = (
 
 _en: dict[str, str] = {
     "Опции": "Options",
-    "Корень съёмки — куда копировать": "Shoot root — where to copy",
-    "Карта памяти — откуда копировать": "Memory card — what to copy",
+    "Назначение — корень съёмки": "Destination — shoot root",
+    "Источник — карта памяти": "Source — memory card",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown": (
         "Which vendors to look for in file metadata; a disabled family yields an honest unknown"
     ),

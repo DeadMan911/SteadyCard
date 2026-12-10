@@ -60,8 +60,8 @@ TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Папк�
 # checks every one of them has an EN overlay entry.
 UI_STRINGS: tuple[str, ...] = (
     "Опции",
-    "Корень съёмки — куда копировать",
-    "Карта памяти — откуда копировать",
+    "Назначение — корень съёмки",
+    "Источник — карта памяти",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown",
     "Производители камер",
     "Никогда не предлагать",
@@ -321,7 +321,7 @@ class MainWindow(QMainWindow):
         body = QVBoxLayout(block)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(6)
-        self._root_caption = QLabel(i18n.t("Корень съёмки — куда копировать"), block)
+        self._root_caption = QLabel(i18n.t("Назначение — корень съёмки"), block)
         self._root_caption.setObjectName("cardTitle")
         body.addWidget(self._root_caption)
         self._root_label = QLabel(i18n.t("Корень не выбран"), block)
@@ -345,15 +345,17 @@ class MainWindow(QMainWindow):
         self._options_card = card
         body = card.body
 
-        # D25 (owner layout): card selection first, at the top of the left panel.
-        self._card_caption = QLabel(i18n.t("Карта памяти — откуда копировать"), card)
+        # D25/D27 (owner layout): «Источник» first, at the top of the left
+        # panel — the card path gets the full panel width (D27).
+        self._card_caption = QLabel(i18n.t("Источник — карта памяти"), card)
         self._card_caption.setObjectName("cardTitle")
         body.addWidget(self._card_caption)
         self._card_edit = QLineEdit(card)
         self._card_edit.setPlaceholderText("/Volumes/…")
         self._card_pick = QPushButton(i18n.t("Выбрать…"), card)
         self._card_pick.clicked.connect(self._on_pick_card)
-        body.addLayout(_row(self._card_edit, self._card_pick))
+        body.addWidget(self._card_edit)
+        body.addWidget(self._card_pick)
 
         self._proxy_caption = QLabel(i18n.t("Прокси (камеры)"), card)
         self._proxy_caption.setObjectName("cardTitle")
@@ -890,8 +892,8 @@ class MainWindow(QMainWindow):
         self._copy_proxy.setText(i18n.t("Переносить Proxy"))
         self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve Studio"))
         self._verify_hashes.setText(i18n.t("Проверять sha256 копий"))
-        self._card_caption.setText(i18n.t("Карта памяти — откуда копировать"))
-        self._root_caption.setText(i18n.t("Корень съёмки — куда копировать"))
+        self._card_caption.setText(i18n.t("Источник — карта памяти"))
+        self._root_caption.setText(i18n.t("Назначение — корень съёмки"))
         self._about_btn.setText(i18n.t("О приложении"))
         self._update_proxy_hint()
         self._root_locked_label.setText(i18n.t("Корень сессии заблокирован до перезапуска"))
