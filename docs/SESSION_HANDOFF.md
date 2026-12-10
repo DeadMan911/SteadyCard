@@ -102,6 +102,10 @@
 - Q16: Nano/360 модель из метаданных не читают → папки с `unknown`;
   ок или разбирать djmd глубже (правка канона)?
 
+**Q16 ЗАКРЫТ (D17, владелец):** djmd разобран глубже — identity читается
+доказуемо; «unknown» для Nano/360 больше не появляется. Q13 закрыт (D16
+`osmopocket4`).
+
 **Blackmagic live (архив, BRAW):**
 - Живые .braw прочитаны (BMPCC 4K, BMD Film Gen 5, 4K, 2ch/16bit);
   серийника нет (D2). Прокси Blackmagic Proxy Generator (`Proxy/<имя
