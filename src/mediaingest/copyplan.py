@@ -17,12 +17,13 @@ import contextlib
 import json
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .headers import ProbeResult, probe_file
+from .headers import MEDIA_SUFFIXES, ProbeResult, probe_file
 from .naming import (
+    DeviceKey,
     MediaKind,
     group_key,
     is_proxy_file,
@@ -46,10 +47,7 @@ LEDGER_NAME: str = "_mediaingest_ledger.json"
 REPORT_NAME: str = "_mediaingest_report.txt"
 _LEDGER_VERSION: int = 1
 
-# Media suffixes considered for a card scan (same contract as headers M0).
-VIDEO_SUFFIXES = frozenset({".mp4", ".mov", ".m4v", ".mxf", ".mts", ".m2ts", ".avi", ".mkv", ".webm"})
-AUDIO_SUFFIXES = frozenset({".wav", ".bwf", ".mp3", ".flac", ".aif", ".aiff", ".m4a"})
-MEDIA_SUFFIXES = VIDEO_SUFFIXES | AUDIO_SUFFIXES
+# Media suffixes live in headers (single source: .osv/.lrf/.braw included).
 
 
 @dataclass(frozen=True)
@@ -112,8 +110,13 @@ def build_plan(
             datetime.strptime(date_filter, "%Y-%m-%d")
         except ValueError as exc:
             raise ValueError(f"--date expects YYYY-MM-DD, got: {date_filter}") from exc
-    files = sorted(p for p in card.rglob("*") if p.is_file() and p.suffix.lower() in MEDIA_SUFFIXES)
+    files = sorted(
+        p
+        for p in card.rglob("*")
+        if p.is_file() and not p.name.startswith("._") and p.suffix.lower() in MEDIA_SUFFIXES
+    )
     probed: list[ProbeResult] = [probe_file(p, enabled_families=enabled_families) for p in files]
+    probed = _inherit_audio_identity(probed)
     profiles = [r.profile for r in probed]
     folders_by_key = plan_folders(profiles)
 
@@ -174,6 +177,39 @@ def build_plan(
         masters[profile.path.stem.lower()] = entry
     plan.entries.extend(_proxy_entries(probed, plan, masters, root, proxy_mode, ledger, card, existing_names))
     return plan
+
+
+def _inherit_audio_identity(probed: list[ProbeResult]) -> list[ProbeResult]:
+    """Audio files of a video/audio pair share the pair's device identity.
+
+    Live case (Osmo 360, 2026-12-10): the camera writes a per-take trio
+    (video + .LRF + .WAV) with the same stem, and the .WAV carries no device
+    name of its own.  The pair stem proves the same camera — the audio file
+    inherits the video sibling's identity (vendor/model/serial only; gamma
+    and resolution have no slot in the audio contract).
+    """
+    video_by_stem: dict[tuple[Path, str], DeviceKey] = {}
+    for result in probed:
+        profile = result.profile
+        if profile.kind is MediaKind.VIDEO and profile.device.model != "Unknown":
+            video_by_stem[(profile.path.parent, profile.path.stem.lower())] = profile.device
+    out: list[ProbeResult] = []
+    for result in probed:
+        profile = result.profile
+        if (
+            profile.kind is MediaKind.AUDIO
+            and profile.device.model == "Unknown"
+            and (sibling := video_by_stem.get((profile.path.parent, profile.path.stem.lower()))) is not None
+        ):
+            profile = replace(
+                profile,
+                device=DeviceKey(
+                    role="rec", vendor=sibling.vendor, model=sibling.model, serial=sibling.serial
+                ),
+            )
+            result = replace(result, profile=profile)
+        out.append(result)
+    return out
 
 
 def _proxy_entries(

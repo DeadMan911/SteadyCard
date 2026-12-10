@@ -33,14 +33,23 @@ from .detect import boxes as boxes_mod
 from .detect.registry import FAMILIES, FamilyStatus
 from .naming import DeviceKey, FileProfile, MediaKind, is_sidecar_of
 
-__all__ = ["ProbeResult", "default_families", "probe_file"]
+__all__ = [
+    "ProbeResult",
+    "AUDIO_SUFFIXES",
+    "MEDIA_SUFFIXES",
+    "VIDEO_SUFFIXES",
+    "default_families",
+    "probe_file",
+]
 
 _VIDEO_SUFFIXES: Final = frozenset(
     {".mp4", ".mov", ".m4v", ".mxf", ".mts", ".m2ts", ".avi", ".mkv", ".webm", ".braw", ".osv", ".lrf"}
 )
-# .m4a is an ISO container with a sound track → probed like video audio;
-# formats without a parsed header (.mp3, .flac, .aif…) stay honest unknowns.
+
 _AUDIO_SUFFIXES: Final = frozenset({".wav", ".bwf", ".mp3", ".flac", ".aif", ".aiff", ".m4a"})
+MEDIA_SUFFIXES = _VIDEO_SUFFIXES | _AUDIO_SUFFIXES
+VIDEO_SUFFIXES = _VIDEO_SUFFIXES
+AUDIO_SUFFIXES = _AUDIO_SUFFIXES
 
 # Vendor wording for proven canon gamma ids (mirrors ColorSetup inspector).
 _GAMMA_LABELS: Final[dict[str, str]] = {

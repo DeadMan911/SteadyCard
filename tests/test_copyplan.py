@@ -10,7 +10,7 @@ import pytest
 from mediaingest import copyplan
 from mediaingest.copyplan import CopyError, build_plan, check_free_space, execute_copy
 
-from .conftest import make_dji_mp4_bytes, make_wav_bytes
+from .conftest import make_dji_mp4_bytes, make_djmd_bytes, make_djmd_mp4_bytes, make_wav_bytes
 
 
 def test_two_serials_two_folders(dji_card) -> None:
@@ -314,3 +314,34 @@ def test_orphan_proxy_is_skipped_with_reason(proxy_card: Path) -> None:
     orphan = next(e for e in plan.entries if e.source.name == "Air9999S03.MP4")
     assert orphan.action == "skip-proxy"
     assert "не найден" in (orphan.reason or "")
+
+
+# ---- live-card findings (Osmo 360, 2026-12-10) ------------------------------
+
+
+def test_appledouble_junk_is_not_media(tmp_path: Path) -> None:
+    """`._X.MP4` resource-fork junk must never enter the plan (live Osmo 360)."""
+    card = tmp_path / "card"
+    card.mkdir()
+    (card / "._CAM_001.MP4").write_bytes(make_dji_mp4_bytes())
+    (card / "CAM_001.MP4").write_bytes(make_dji_mp4_bytes())
+    plan = build_plan(card)
+    assert [e.source.name for e in plan.entries] == ["CAM_001.MP4"]
+
+
+def test_audio_inherits_device_from_video_sibling(tmp_path: Path) -> None:
+    """Live Osmo 360: per-take trio shares the stem; WAV has no device name —
+    it inherits the video sibling's identity (D18). Owner note: the WAV is
+    the take's audio (lavalier or the video track's sound), possibly in a
+    different channel layout."""
+    card = tmp_path / "card"
+    card.mkdir()
+    stem = "CAM_20261004152909_0018_D_O001"
+    (card / f"{stem}.OSV").write_bytes(make_djmd_mp4_bytes(make_djmd_bytes()))
+    (card / f"{stem}.WAV").write_bytes(make_wav_bytes(channels=2, bits=16))
+    (card / "ORPHAN.WAV").write_bytes(make_wav_bytes(channels=2, bits=16))
+    plan = build_plan(card)
+    entries = {e.source.name: e for e in plan.entries}
+    assert entries[f"{stem}.WAV"].folder.endswith("osmonano 16bit")
+    assert entries["ORPHAN.WAV"].folder.endswith("unknown 16bit")  # no sibling → honest
+    assert entries[f"{stem}.WAV"].folder != entries["ORPHAN.WAV"].folder
