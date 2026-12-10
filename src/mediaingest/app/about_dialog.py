@@ -20,7 +20,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from .i18n import t
-from .version import __version__
+from .version import __build__, __version__, display_version
 
 __all__ = ["AboutDialog", "app_display_name", "app_version", "bundle_info"]
 
@@ -51,11 +51,17 @@ def bundle_info() -> tuple[str, str] | None:
 
 
 def app_version() -> str:
-    """App version, read from the bundle; falls back to the package version."""
+    """Full display version, read from the bundle (falls back to the package
+    version).  Includes the build number when one is stamped (D34):
+    ``0.1.0-dev+b59`` — so the sidebar footer never shows the same string
+    for two different builds."""
     info = bundle_info()
     if info is not None:
-        return info[0]
-    return __version__
+        short, build = info
+        if build and build != short:
+            return f"{short}+b{build}"
+        return short
+    return display_version()
 
 
 def app_display_name() -> str:
@@ -95,10 +101,11 @@ class AboutDialog(QDialog):
         title.setObjectName("title")
         layout.addWidget(title)
 
-        version = app_version()
         info = bundle_info()
-        build = info[1] if info else ""
-        vline = f"{t('Версия')} {version}" + (f" ({t('сборка')} {build})" if build else "")
+        short = info[0] if info else __version__
+        build = info[1] if info else __build__
+        suffix = f" ({t('сборка')} {build})" if build and build != short else ""
+        vline = f"{t('Версия')} {short}{suffix}"
         ver = QLabel(vline)
         ver.setObjectName("meta")
         layout.addWidget(ver)

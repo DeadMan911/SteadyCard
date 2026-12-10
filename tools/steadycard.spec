@@ -19,6 +19,9 @@ _SRC = os.path.join(_ROOT, "src")
 _VERSION = re.search(
     r"__version__\s*=\s*[\"'](.+?)[\"']", open(f"{_ROOT}/src/mediaingest/app/version.py").read()
 ).group(1)
+# D34: per-build number stamped by tools/build_app.py (env var); a direct
+# PyInstaller run without it falls back to the plain version.
+_BUILD = os.environ.get("STEADYCARD_BUILD_NUMBER", "").strip() or _VERSION
 
 a = Analysis(
     ["steadycard_app.py"],
@@ -108,7 +111,7 @@ app = BUNDLE(
     info_plist={
         "CFBundleName": "SteadyCard",
         "CFBundleDisplayName": "SteadyCard",
-        "CFBundleVersion": _VERSION,
+        "CFBundleVersion": _BUILD,
         "CFBundleShortVersionString": _VERSION,
         "LSMinimumSystemVersion": "15.0",
         "NSHighResolutionCapable": True,

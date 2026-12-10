@@ -97,6 +97,14 @@ versions match GitHub releases (tags). Every release updates this file.
   the plan table no longer vanishes during copying and each file's row
   fills as it copies, byte counters removed from the status line; the
   support dialog is now guaranteed to appear on close, including Cmd+Q.
+- **RU:** номер сборки теперь растёт при каждой сборке (D34): счётчик из
+  `tools/build_number.txt`, номер в бандле (`CFBundleVersion`), подвале
+  окна, окне «О приложении» и имени DMG (`0.1.0-dev+b59`); папки сборок
+  уникальны и не перезаписываются.
+- **EN:** the build number now increments on every build (D34): counter in
+  `tools/build_number.txt`, stamped into the bundle (`CFBundleVersion`),
+  the sidebar footer, the About window and the DMG file name
+  (`0.1.0-dev+b59`); build folders are unique and never overwritten.
 
 ### M2 — GUI v0.1 (2026-12-10)
 
