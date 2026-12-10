@@ -35,7 +35,7 @@ DETECT_FILES = [
     "sony.py",
     "sony_scan.py",
 ]
-_PROV_RE = re.compile(r"^Vendored from resolve-color-setup commit ([0-9a-f]+)", re.MULTILINE)
+_PROV_RE = re.compile(r'^"+Vendored from resolve-color-setup commit ([0-9a-f]+)', re.MULTILINE)
 
 
 def _head_commit(src: Path) -> str:
