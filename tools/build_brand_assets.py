@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the MediaIngest app icon from the SVG master into a full .icns.
+"""Render the SteadyCard app icon from the SVG master into a full .icns.
 
 Idempotent: cairosvg render (1024) → HIG squircle mask (radius 0.179, 4x
 supersample) → all required sizes → ``iconutil`` → ``AppIcon.icns`` next to

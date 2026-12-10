@@ -1,4 +1,4 @@
-"""MediaIngest main window (M2): one page in the Paseo visual language.
+"""SteadyCard main window (M2): one page in the Paseo visual language.
 
 Layout per ``docs/ARCHITECTURE.md`` §7: left options card (session root with
 «Создать…»/«Выбрать…» and the locked state, copy master switch off by
@@ -62,14 +62,14 @@ UI_STRINGS: tuple[str, ...] = (
     "Производители камер",
     "Никогда не предлагать",
     "Вотчер карт",
-    "MediaIngest — карта",
+    "SteadyCard — карта",
     "Идёт подсчёт файлов…",
     " (нужен образец)",
     "Детектор ждёт живой образец камеры — до него честный unknown",
     "Фильтр даты аудио",
     "Оставить в плане только аудио за эту дату записи (из BWF); "
     "видео копируется целиком; пусто = без фильтра",
-    "MediaIngest — сортировка карт памяти",
+    "SteadyCard — сортировка карт памяти",
     "Корень съёмки",
     "Корень не выбран",
     "Создать…",
@@ -92,7 +92,7 @@ UI_STRINGS: tuple[str, ...] = (
     "Отмена",
     "План",
     "Пропустить",
-    "Вам нравится MediaIngest?",
+    "Вам нравится SteadyCard?",
     "Отблагодарить 💛",
     "Я уже поддержал — больше не показывать",
     "Закрыть",
@@ -759,7 +759,7 @@ class MainWindow(QMainWindow):
     # ---- retranslate -------------------------------------------------------
 
     def _retranslate(self) -> None:
-        self.setWindowTitle(i18n.t("MediaIngest — сортировка карт памяти"))
+        self.setWindowTitle(i18n.t("SteadyCard — сортировка карт памяти"))
         self._scan_btn.setText(i18n.t("Сканировать"))
         self._copy_btn.setText(i18n.t("Копировать"))
         self._cancel_btn.setText(i18n.t("Отмена"))

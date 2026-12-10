@@ -44,7 +44,7 @@ def test_default_root_name_is_iso_date() -> None:
 
 def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # noqa: ANN001
     window = MainWindow(GuiSettings(), store=store)
-    assert "MediaIngest" in window.windowTitle()
+    assert "SteadyCard" in window.windowTitle()
     assert window._table.columnCount() == 4
     assert not window._master_copy.isChecked()  # copy master off by default
     # both READY families are offered as checkboxes

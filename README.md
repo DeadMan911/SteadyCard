@@ -1,16 +1,16 @@
-# MediaIngest
+# SteadyCard
 
 [![version](https://img.shields.io/badge/version-0.1.0--dev-blue)]()
 [![platform](https://img.shields.io/badge/platform-macOS%2015%2B%20Apple%20Silicon-black)]()
 [![changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-7eaaeb)](CHANGELOG.md)
 
-**EN:** MediaIngest unloads memory cards (SD, CFexpress, …) into a folder tree
+**EN:** SteadyCard unloads memory cards (SD, CFexpress, …) into a folder tree
 built from each file's *own container metadata* — camera model, input gamma,
 resolution class and audio layout — and copies the files there. No guessing:
 unknown stays `unknown`, with the reason in the report. PySide6 GUI + CLI,
 dry-run plan first, copy ledger with resume.
 
-**RU:** MediaIngest выгружает карты памяти (SD, CFexpress и т.п.) в дерево
+**RU:** SteadyCard выгружает карты памяти (SD, CFexpress и т.п.) в дерево
 папок по *собственным метаданным контейнера* каждого файла — модель камеры,
 input gamma, класс разрешения и раскладка звука — и копирует файлы туда. Без
 угадывания: неизвестное остаётся `unknown` с причиной в отчёте. GUI на PySide6
@@ -68,5 +68,5 @@ $PY tools/sync_core.py --check     # дрейф vendor-кода детекта �
 
 ## Лицензия / License
 
-**MediaIngest** — бесплатная beta. Исходники открыты для чтения (не open source).
+**SteadyCard** — бесплатная beta. Исходники открыты для чтения (не open source).
 Подробности — в файле [LICENSE](LICENSE).

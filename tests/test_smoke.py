@@ -69,6 +69,6 @@ def test_probe_kinds(tmp_path: Path) -> None:
 
 def test_window_opens(qapp: QApplication) -> None:
     window = MainWindow()
-    assert "MediaIngest" in window.windowTitle()
+    assert "SteadyCard" in window.windowTitle()
     window.close()
     i18n.set_language("system")

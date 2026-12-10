@@ -31,8 +31,8 @@ def _app_icon() -> QIcon | None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     app = QApplication(list(argv) if argv is not None else sys.argv)
-    app.setApplicationName("MediaIngest")
-    app.setOrganizationName("MediaIngest")
+    app.setApplicationName("SteadyCard")
+    app.setOrganizationName("SteadyCard")
     icon = _app_icon()
     if icon is not None:
         app.setWindowIcon(icon)

@@ -11,6 +11,15 @@ versions match GitHub releases (tags). Every release updates this file.
 - **M3 (вотчер карт):** обнаружение вставленных карт памяти (SD/CFexpress/…), исключение SSD, очередь диалогов по картам.
 - **M4 (упаковка):** hash-верификация копий (`--verify`/sha256), DMG `.app` с подписью, полный цикл релиза после приёмки.
 
+### В работе / In progress
+
+- **RU:** имя приложения — **SteadyCard** (D22: все пользовательские поверхности;
+  внутренний пакет `mediaingest` и ledger-имена не тронуты); иконка приложения
+  (карта → стрелка → папка, SVG-мастер, `.icns`); донат-диалог при закрытии (D21).
+- **EN:** app display name is now **SteadyCard** (D22: all user-visible surfaces;
+  internal package `mediaingest` and ledger filenames unchanged); app icon
+  (card → arrow → folder, SVG master, `.icns`); donation prompt on close (D21).
+
 ### M2 — GUI v0.1 (2026-12-10)
 
 #### RU

@@ -537,7 +537,7 @@ def _write_report(plan: CopyPlan, summary: CopySummary) -> None:
         return
     copied = summary.copied
     lines: list[str] = [
-        "MediaIngest — отчёт о копировании",
+        "SteadyCard — отчёт о копировании",
         f"Дата: {datetime.now().isoformat(timespec='seconds')}",
         f"Карта: {plan.card}",
         f"Корень: {plan.root}",

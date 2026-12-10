@@ -107,7 +107,7 @@ class CardDialog(QDialog):
         self._mount = mount
         self._reasons = reasons
         self.setObjectName("cardDialog")
-        self.setWindowTitle(t("MediaIngest — карта"))
+        self.setWindowTitle(t("SteadyCard — карта"))
         # Non-modal: the operator may switch language / enable the copy
         # master / choose a root while the card offer stays on screen.
         self.setModal(False)
@@ -150,7 +150,7 @@ class CardDialog(QDialog):
         """Re-apply the active language (called on the language switch)."""
         from .i18n import t_reason
 
-        self.setWindowTitle(t("MediaIngest — карта"))
+        self.setWindowTitle(t("SteadyCard — карта"))
         self._title.setText(f"{t('Карта')} «{Path(self._mount).name}»")
         self._why.setText(t_reason("; ".join(self._reasons)))
         self._plan_btn.setText(t("План"))

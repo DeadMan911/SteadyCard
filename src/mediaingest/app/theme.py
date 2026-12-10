@@ -1,4 +1,4 @@
-"""MediaIngest — dark theme in the Paseo visual language.
+"""SteadyCard — dark theme in the Paseo visual language.
 
 Vendored (adapted) from resolve-color-setup (``src/colorsetup/app/theme.py``),
 itself vendored from gimbal-stability commit b32da93

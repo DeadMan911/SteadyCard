@@ -14,8 +14,8 @@ from PySide6.QtCore import QSettings
 
 __all__ = ["GuiSettings", "make_settings"]
 
-ORGANIZATION = "MediaIngest"
-APPLICATION = "MediaIngest"
+ORGANIZATION = "SteadyCard"
+APPLICATION = "SteadyCard"
 
 
 def make_settings() -> QSettings:

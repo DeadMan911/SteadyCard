@@ -29,17 +29,17 @@ _en: dict[str, str] = {
     "Никогда не предлагать": "Never offer",
     "План": "Plan",
     "Пропустить": "Skip",
-    "Вам нравится MediaIngest?": "Enjoying MediaIngest?",
+    "Вам нравится SteadyCard?": "Enjoying SteadyCard?",
     "Если он экономит вам время на каждой съёмке — вы можете поддержать разработку.\n"
-    "Донаты помогают MediaIngest оставаться бесплатным и независимым.": (
+    "Донаты помогают SteadyCard оставаться бесплатным и независимым.": (
         "If it saves you time on every shoot, you can support its development.\n"
-        "Donations keep MediaIngest free and independent."
+        "Donations keep SteadyCard free and independent."
     ),
     "Отблагодарить 💛": "Donate 💛",
     "Я уже поддержал — больше не показывать": "I already supported — don't show again",
     "Закрыть": "Close",
     "Вотчер карт": "Card watcher",
-    "MediaIngest — карта": "MediaIngest — card",
+    "SteadyCard — карта": "SteadyCard — card",
     "Идёт подсчёт файлов…": "Counting files…",
     " (нужен образец)": " (needs a sample)",
     "Детектор ждёт живой образец камеры — до него честный unknown": (
@@ -49,7 +49,7 @@ _en: dict[str, str] = {
     "Оставить в плане только аудио за эту дату записи (из BWF); видео копируется целиком; пусто = без фильтра": (
         "Keep only audio recorded on this date (from BWF) in the plan; video is copied in full; empty = no filter"
     ),
-    "MediaIngest — сортировка карт памяти": "MediaIngest — card sorting",
+    "SteadyCard — сортировка карт памяти": "SteadyCard — card sorting",
     "Как в системе": "System default",
     "Язык интерфейса": "Interface language",
     "Корень съёмки (куда складывать)": "Shoot root (destination)",

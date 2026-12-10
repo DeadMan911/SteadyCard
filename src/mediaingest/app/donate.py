@@ -31,18 +31,18 @@ class DonateDialog(QDialog):
         super().__init__(parent)
         self._on_already = on_already
         self.setObjectName("donateDialog")
-        self.setWindowTitle(t("MediaIngest"))
+        self.setWindowTitle(t("SteadyCard"))
         body = QVBoxLayout(self)
         body.setContentsMargins(20, 20, 20, 20)
         body.setSpacing(8)
 
-        title = QLabel(t("Вам нравится MediaIngest?"), self)
+        title = QLabel(t("Вам нравится SteadyCard?"), self)
         title.setObjectName("cardTitle")
         body.addWidget(title)
         text = QLabel(
             t(
                 "Если он экономит вам время на каждой съёмке — вы можете поддержать разработку.\n"
-                "Донаты помогают MediaIngest оставаться бесплатным и независимым."
+                "Донаты помогают SteadyCard оставаться бесплатным и независимым."
             ),
             self,
         )
