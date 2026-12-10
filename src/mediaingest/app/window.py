@@ -56,6 +56,7 @@ from ..copyplan import (
     CopySummary,
     PlanEntry,
     build_plan,
+    check_free_space,
     execute_copy,
     migrate_legacy_service_files,
 )
@@ -138,6 +139,7 @@ UI_STRINGS: tuple[str, ...] = (
     "Копирование остановлено",
     "Сначала выберите назначение",
     "Сначала выберите карту",
+    "Не хватает места: нужно {needed} ГБ, свободно {free} ГБ",
     "Уже скопировано",
     "уже скопировано",
     "пропущено по дате",
@@ -159,6 +161,18 @@ UI_STRINGS: tuple[str, ...] = (
 def default_root_name() -> str:
     """Owner decision (2026-12-10): new shoot root defaults to ``YYYY.MM.DD``."""
     return date.today().strftime("%Y.%m.%d")
+
+
+def _gb(nbytes: int) -> str:
+    """Bytes as decimal GB with one digit — for the space warning (D43)."""
+    return f"{nbytes / 1_000_000_000:.1f}"
+
+
+def _space_message(needed: int, free: int) -> str:
+    """Localised «not enough space» warning with human sizes (D43, owner)."""
+    return i18n.t("Не хватает места: нужно {needed} ГБ, свободно {free} ГБ").format(
+        needed=_gb(needed), free=_gb(free)
+    )
 
 
 class _RowProgressDelegate(QStyledItemDelegate):
@@ -306,6 +320,16 @@ class WorkerThread(QThread):
                 # names → dotfiles) — this path never reaches execute_copy.
                 migrate_legacy_service_files(self._root)
                 self.done_ok.emit(plan)
+                return
+            # D43 (owner): explicit space preflight BEFORE the copying stage —
+            # after D42 the probing bar reaches 100% first, so a late refusal
+            # looked like a finished copy that silently wrote nothing.  The
+            # GUI also blocks the button (see _space_shortage); this covers
+            # space shrinking between the plan and the press.
+            needed = sum(e.size for e in todo)
+            fits, free = check_free_space(self._root, needed)
+            if not fits:
+                self.done_fail.emit(_space_message(needed, free))
                 return
             # D38 (owner): pressing «Копировать» IS the go-ahead — copying
             # starts immediately (no extra confirmation dialog; the old
@@ -1096,6 +1120,22 @@ class MainWindow(QMainWindow):
         if self._worker is worker:
             self._set_busy(False)
 
+    def _space_shortage(self, plan: CopyPlan | None) -> str | None:
+        """Localised warning when the destination cannot hold the plan (D43).
+
+        ``None`` when there is nothing to copy or it fits — the copy button
+        stays enabled only then, so the owner learns about a full
+        destination from the plan itself, not from a failed run.
+        """
+        if plan is None or plan.root is None:
+            return None
+        todo = plan.copy_entries()
+        if not todo:
+            return None
+        needed = sum(e.size for e in todo)
+        fits, free = check_free_space(plan.root, needed)
+        return None if fits else _space_message(needed, free)
+
     def _on_plan_built(self, plan: CopyPlan) -> None:
         """D33: fill the table as soon as the plan exists — during copying
         the rows are already there and fill file by file."""
@@ -1104,6 +1144,10 @@ class MainWindow(QMainWindow):
         row_by_id = {id(entry): row for row, entry in enumerate(plan.entries)}
         self._todo_rows = [row_by_id[id(entry)] for entry in plan.copy_entries()]
         self._copy_phase = self._worker_was_copy  # D42: copying starts after this
+        if self._copy_phase:
+            # D43: D42 probing just drove the bar to 100% — the copy phase
+            # (bytes) starts from zero, or a refusal reads as «done».
+            self._progress.setValue(0)
 
     def _on_progress(self, done: int, total: int, _name: str) -> None:
         # D33 (owner): no counters in the status line.  The bar fills by
@@ -1176,6 +1220,10 @@ class MainWindow(QMainWindow):
             todo = result.copy_entries()
             skipped = sum(1 for e in result.entries if e.action == "skip-date")
             before = sum(1 for e in result.entries if e.action == "already-copied")
+            shortage = self._space_shortage(result)  # D43: explicit warning
+            if shortage is not None:
+                self._status.setText(shortage)
+                return
             if was_copy and not todo:
                 # D36 (owner): «Копировать» pressed with nothing to do —
                 # no confirmation was shown; say so plainly.
@@ -1296,7 +1344,11 @@ class MainWindow(QMainWindow):
         else:
             self._copy_btn.setText(i18n.t("Копировать"))
             todo = len(self._plan.copy_entries()) if self._plan is not None else 0
-            self._copy_btn.setEnabled(not busy and has_card and has_root and todo > 0)
+            # D43: a destination without room disables Copy up front — the
+            # status line carries the explicit warning instead.
+            self._copy_btn.setEnabled(
+                not busy and has_card and has_root and todo > 0 and self._space_shortage(self._plan) is None
+            )
 
     def _on_cancel(self) -> None:
         if self._worker is not None:

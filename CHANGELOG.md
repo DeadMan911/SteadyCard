@@ -200,6 +200,16 @@ versions match GitHub releases (tags). Every release updates this file.
   plan, and after picking a destination how many files have been checked
   against what is already there; before, it was unclear what the app was
   doing during those steps. While copying, the bar still follows bytes.
+- **RU:** нехватка места теперь предупреждается явно (D43, владелец):
+  если план не влезает в назначение, статус сразу показывает «Не хватает
+  места: нужно X ГБ, свободно Y ГБ» (на языке интерфейса), а кнопка
+  «Копировать» остаётся выключенной — раньше после чтения полоса доходила
+  до конца и отказ выглядел как пустое копирование.
+- **EN:** lack of space is now warned explicitly (D43, owner): when the
+  plan does not fit the destination, the status immediately shows
+  “Not enough space: need X GB, free Y GB” (in the UI language) and the
+  Copy button stays disabled — before, after reading the bar reached the
+  end and the refusal looked like an empty copy.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

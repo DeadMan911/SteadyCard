@@ -614,3 +614,52 @@ def test_scan_progress_moves_bar_without_flipping_status(qapp, card: Path, store
     assert window._table.item(0, 3).text().startswith("Готово к копированию")  # not flipped
     window.close()
     i18n.set_language("system")
+
+
+def test_destination_without_space_warns_and_disables_copy(
+    qapp, card: Path, tmp_path: Path, store, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: ANN001
+    """D43 (owner): a destination that cannot hold the plan must say so
+    explicitly (need vs free) and disable «Копировать» — before any press."""
+    import mediaingest.app.window as window_mod
+
+    monkeypatch.setattr(window_mod, "check_free_space", lambda _root, _needed: (False, 1))
+    root = tmp_path / "shoot"
+    root.mkdir()
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store, root_dir=str(root))
+    window._card_edit.setText(str(card))
+    window._on_scan()
+    _pump_worker(qapp, window._worker)
+    assert window._status.text().startswith("Не хватает места: нужно ")
+    assert "свободно 0.0 ГБ" in window._status.text()
+    assert not window._copy_btn.isEnabled()
+    window.close()
+    i18n.set_language("system")
+
+
+def test_copy_worker_refuses_before_executing_when_space_shrank(
+    qapp, card: Path, tmp_path: Path, store, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: ANN001
+    """D43: if space vanished after the plan, the worker fails with the same
+    explicit warning and never calls execute_copy (no pretend progress)."""
+    import mediaingest.app.window as window_mod
+
+    monkeypatch.setattr(window_mod, "check_free_space", lambda _root, _needed: (False, 1))
+    called = {"execute": False}
+
+    def fake_execute(plan, **kwargs: object) -> CopySummary:
+        called["execute"] = True
+        return CopySummary()
+
+    monkeypatch.setattr(window_mod, "execute_copy", fake_execute)
+    root = tmp_path / "shoot"
+    root.mkdir()
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store, root_dir=str(root))
+    window._card_edit.setText(str(card))
+    window._on_copy()  # programmatic press — the worker preflight must refuse
+    _pump_worker(qapp, window._worker)
+    assert called["execute"] is False
+    assert window._status.text().startswith("Не хватает места: нужно ")
+    assert not (root / LEDGER_NAME).exists()
+    window.close()
+    i18n.set_language("system")

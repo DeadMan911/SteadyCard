@@ -94,6 +94,9 @@ _en: dict[str, str] = {
     "Копирование остановлено": "Copy stopped",
     "Сначала выберите назначение": "Choose a destination first",
     "Сначала выберите карту": "Choose a card first",
+    "Не хватает места: нужно {needed} ГБ, свободно {free} ГБ": (
+        "Not enough space: need {needed} GB, free {free} GB"
+    ),
     "Уже скопировано": "Already copied",
     "уже скопировано": "already copied",
     "пропущено по дате": "skipped by date",
