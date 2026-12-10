@@ -102,6 +102,20 @@ def make_dji_mp4_bytes(
     return body
 
 
+def make_mp4_with_mvhd_creation(*, created_unix: int) -> bytes:
+    """Plain MP4 whose moov carries an mvhd with a Mac-epoch creation_time."""
+    mac_created = created_unix + 2_082_844_800
+    mvhd_payload = struct.pack(">BBBBII", 0, 0, 0, 0, mac_created, mac_created) + b"\x00" * 80
+    return (
+        _box(b"ftyp", b"isom")
+        + _box(b"mdat", b"\x00" * 16)
+        + _box(
+            b"moov",
+            _box(b"mvhd", mvhd_payload) + _video_trak(1920, 1080) + _audio_trak(2, 16, 48000),
+        )
+    )
+
+
 def make_plain_mp4_bytes() -> bytes:
     """No metadata at all: every facet must stay unknown with a reason."""
     return (

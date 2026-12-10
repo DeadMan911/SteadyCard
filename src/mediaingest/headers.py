@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 import struct
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, Final
 
@@ -203,6 +204,11 @@ def probe_file(
         if kind is MediaKind.AUDIO:
             resolution_reason = "у звука нет разрешения"
             width = height = None
+        # D46 (owner): proven container creation date for the plan-table
+        # «Дата» column — ISO-BMFF mvhd creation_time (Mac epoch, UTC).
+        # Display facet only; the audio date filter above still applies
+        # to WAV/BWF bext dates (kind check there), video stays unfiltered.
+        record_date = _iso_creation_date(p)
 
     profile = FileProfile(
         path=p,
@@ -223,7 +229,7 @@ def probe_file(
         model_reason=model_reason,
         resolution_reason=resolution_reason,
         audio_reason=audio_reason,
-        date_reason=None if record_date else "дата записи в заголовке не читается (нет bext OriginationDate)",
+        date_reason=None if record_date else "дата записи в заголовке не читается",
     )
 
 
@@ -559,6 +565,48 @@ def _entry_audio(entry: bytes) -> tuple[int, int, int] | None:
     if channels == 0:
         return None
     return channels, sample_size, sample_rate
+
+
+_MAC_EPOCH_UNIX_DELTA: Final = 2_082_844_800  # seconds 1904-01-01 → 1970-01-01
+
+
+def _iso_creation_date(p: Path) -> str | None:
+    """Proven ``mvhd`` creation date (YYYY-MM-DD, UTC) or ``None``.
+
+    ISO-BMFF FullBox: version/flags (4 B), then creation_time — u32 for
+    version 0, u64 for version 1 — in seconds since 1904-01-01 UTC.
+    Zero/absent/implausible values stay unknown (never guessed).
+    """
+    try:
+        with p.open("rb") as fh:
+            fh.seek(0, 2)
+            end = fh.tell()
+            if end <= 0:
+                return None
+            for top in boxes_mod.open_boxes(fh, 0, end):
+                if top.btype != b"moov":
+                    continue
+                for child in boxes_mod.open_boxes(fh, top.payload, top.end):
+                    if child.btype != b"mvhd":
+                        continue
+                    # limit bounds the whole box size (mvhd ≈ 100–120 B), not bytes read
+                    payload = boxes_mod.read_payload(fh, child, limit=1024)
+                    if payload is None or len(payload) < 8:
+                        return None
+                    if payload[0] == 1:
+                        if len(payload) < 12:
+                            return None
+                        created = int.from_bytes(payload[4:12], "big")
+                    else:
+                        created = int.from_bytes(payload[4:8], "big")
+                    unix_ts = created - _MAC_EPOCH_UNIX_DELTA
+                    # Plausible recording window only; 0/garbage stays unknown.
+                    if not 946_684_800 <= unix_ts <= 4_102_444_800:  # 2000..2100
+                        return None
+                    return datetime.fromtimestamp(unix_ts, tz=UTC).date().isoformat()
+            return None
+    except OSError:
+        return None
 
 
 def _probe_iso_video(p: Path) -> tuple[int | None, int | None, str | None]:

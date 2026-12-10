@@ -123,6 +123,7 @@ _en: dict[str, str] = {
     # table headers
     "Файл": "File",
     "Устройство": "Device",
+    "Дата": "Date",
     "Папка": "Folder",
     "Статус": "Status",
 }

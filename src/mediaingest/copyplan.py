@@ -82,6 +82,7 @@ class PlanEntry:
     device_label: str = "unknown"  # short model token for the plan table
     is_proxy: bool = False  # camera proxy (Sony SUB / S<NN> tail)
     serial: str | None = None  # D41: body serial (ledgered for numbering)
+    record_date: str | None = None  # D46: date for the plan-table «Дата» column (display only)
 
 
 @dataclass
@@ -203,6 +204,7 @@ def build_plan(
             unknown_reasons=result.unknown_reasons,
             device_label=model_token(profile.device.model),
             serial=profile.device.serial,  # D41: body identity for the ledger
+            record_date=_display_date(profile.path, profile.record_date),
         )
         plan.entries.append(entry)
         if action == "copy":
@@ -380,6 +382,7 @@ def _proxy_entries(
                     device_label=model_token(profile.device.model),
                     is_proxy=True,
                     serial=profile.device.serial,
+                    record_date=_display_date(profile.path, profile.record_date),
                 )
             )
             continue
@@ -396,6 +399,7 @@ def _proxy_entries(
                     device_label=model_token(profile.device.model),
                     is_proxy=True,
                     serial=profile.device.serial,
+                    record_date=_display_date(profile.path, profile.record_date),
                 )
             )
             continue
@@ -428,6 +432,7 @@ def _proxy_entries(
             device_label=model_token(profile.device.model),
             is_proxy=True,
             serial=profile.device.serial,
+            record_date=_display_date(profile.path, profile.record_date),
         )
         entries.append(entry)
         if action == "copy":
@@ -485,9 +490,25 @@ def _sidecar_entries(
                 is_sidecar=True,
                 device_label=device_label,
                 serial=serial,
+                record_date=_display_date(sidecar, None),
             )
         )
     return entries
+
+
+def _display_date(path: Path, proven: str | None) -> str | None:
+    """D46 (owner): the date shown in the plan table's «Дата» column.
+
+    A proven container date (BWF bext / ISO mvhd) wins; otherwise the
+    file's own modification date on the card (local YYYY-MM-DD) — display
+    only, never used for filtering, ledger matches or naming decisions.
+    """
+    if proven:
+        return proven
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime).date().isoformat()
+    except OSError:
+        return None
 
 
 def _size_of(path: Path) -> int:

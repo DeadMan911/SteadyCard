@@ -14,6 +14,7 @@ from .conftest import (
     make_djmd_bytes,
     make_djmd_mp4_bytes,
     make_gopro_mov_bytes,
+    make_mp4_with_mvhd_creation,
     make_plain_mp4_bytes,
     make_wav_bytes,
 )
@@ -191,6 +192,25 @@ def test_wav_without_bext_has_no_record_date(tmp_path: Path) -> None:
     result = probe_file(path)
     assert result.profile.record_date is None
     assert result.date_reason is not None
+
+
+def test_video_mvhd_creation_date_is_record_date(tmp_path: Path) -> None:
+    """D46 (owner): proven ISO mvhd creation_time becomes the video record
+    date (plan-table «Дата» column); zero/absent stays honestly unknown."""
+    from datetime import UTC, datetime
+
+    created = int(datetime(2026, 12, 9, 12, 0, tzinfo=UTC).timestamp())
+    path = tmp_path / "CLIP_0001.MP4"
+    path.write_bytes(make_mp4_with_mvhd_creation(created_unix=created))
+    result = probe_file(path)
+    assert result.profile.record_date == "2026-12-09"
+    assert result.date_reason is None
+
+    plain = tmp_path / "CLIP_0002.MP4"
+    plain.write_bytes(make_plain_mp4_bytes())
+    plain_result = probe_file(plain)
+    assert plain_result.profile.record_date is None
+    assert plain_result.date_reason is not None
 
 
 def test_unknown_container_unknown_everything(tmp_path: Path) -> None:

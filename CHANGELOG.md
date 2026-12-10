@@ -235,6 +235,15 @@ versions match GitHub releases (tags). Every release updates this file.
   accumulating per-source counter assigns the folders — each new source
   in the destination takes the next `recN`, while an already-copied,
   recognised source stays in its folder; video is untouched.
+- **RU:** в таблице плана появился столбец «Дата» (D46, владелец) между
+  устройством и папкой: доказанная дата из контейнера (BWF bext у аудио,
+  теперь также `mvhd` creation_time у видео), а если её нет — дата
+  файла на карте; только для отображения, на фильтрацию и папки не
+  влияет.
+- **EN:** the plan table gained a «Date» column (D46, owner) between
+  Device and Folder: the proven container date (BWF bext for audio, now
+  also ISO `mvhd` creation_time for video), falling back to the file's
+  date on the card; display-only, filtering and folders unaffected.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

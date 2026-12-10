@@ -73,7 +73,7 @@ def test_default_root_name_is_iso_date() -> None:
 def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # noqa: ANN001
     window = MainWindow(GuiSettings(), store=store)
     assert "SteadyCard" in window.windowTitle()
-    assert window._table.columnCount() == 4
+    assert window._table.columnCount() == len(TABLE_HEADERS)  # D46: «Дата» column added
     assert not window._copy_btn.isEnabled()  # D38: nothing to copy before source+destination
     assert not window._choose_root_btn.isEnabled()  # D38: destination unlocks after a source
     assert not window._verify_sha_radio.isEnabled()  # D38: verify unlocks after a destination
@@ -135,8 +135,17 @@ def test_scan_fills_plan_table(qapp, card: Path, tmp_path: Path, store) -> None:
     qapp.processEvents()
     rows = window._table.rowCount()
     assert rows == 3
-    folders = {window._table.item(r, 2).text() for r in range(rows)}
+    folders = {window._table.item(r, 3).text() for r in range(rows)}  # Папка col (D46: Дата at 2)
     assert folders == {"cam1 pocket4p dlog 4K", "cam2 pocket4p dlog 4K", "rec3 unknown 32bit"}
+    # D46 (owner): «Дата» column — bext date for the WAV row, file mtime
+    # date for the synthetic MP4s (no mvhd in the factory bytes).
+    from datetime import date
+
+    assert window._table.horizontalHeaderItem(2).text() == i18n.t("Дата")
+    dates_by_file = {window._table.item(r, 0).text(): window._table.item(r, 2).text() for r in range(rows)}
+    assert dates_by_file["REC_0001.WAV"] == "2026-12-01"  # card fixture bext date
+    assert dates_by_file["DJI_0001.MP4"] == date.today().isoformat()
+    assert dates_by_file["DJI_0002.MP4"] == date.today().isoformat()
     window.close()
 
 
@@ -211,7 +220,7 @@ def test_copy_flow_end_to_end(qapp, card: Path, tmp_path: Path, store) -> None: 
     assert (root / LEDGER_NAME).is_file()  # D37: hidden dotfiles
     assert (root / REPORT_NAME).is_file()
     # after copy the table shows the honest already-copied state (D36: RU words)
-    statuses = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
+    statuses = [window._table.item(r, 4).text() for r in range(window._table.rowCount())]
     assert sum(1 for s in statuses if s.startswith("Уже скопировано")) == 3
     window.close()
     i18n.set_language("system")
@@ -224,7 +233,7 @@ def test_audio_date_filter_via_ui(qapp, card: Path, tmp_path: Path, store) -> No
     window._on_scan()
     window._worker.wait(10000)
     qapp.processEvents()
-    actions = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
+    actions = [window._table.item(r, 4).text() for r in range(window._table.rowCount())]
     assert any(a.startswith("Пропустить (") for a in actions)  # D36: localized action
     assert any(a.startswith("Готово к копированию") for a in actions)  # D38: Статус column
     window.close()
@@ -426,13 +435,13 @@ def test_choose_root_refreshes_plan_to_already_copied(qapp, card: Path, tmp_path
     window._card_edit.setText(str(card))
     window._on_scan()  # no destination yet: honest «ready» everywhere
     _pump_worker(qapp, window._worker)
-    actions = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
+    actions = [window._table.item(r, 4).text() for r in range(window._table.rowCount())]
     assert actions and all(a.startswith("Готово к копированию") for a in actions)
 
     window._choose_root(root)  # D38: auto re-plan against the destination
     assert window._worker is not None
     _pump_worker(qapp, window._worker)
-    actions = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
+    actions = [window._table.item(r, 4).text() for r in range(window._table.rowCount())]
     assert all(a == "Уже скопировано" for a in actions)
     assert "уже скопировано: 3" in window._status.text()
     assert window._verify_sha_radio.isEnabled()  # D38: unlocked by destination
@@ -529,27 +538,27 @@ def test_row_fill_geometry_and_repaint(qapp, card: Path, tmp_path: Path, store) 
     window._on_scan()
     _pump_worker(qapp, window._worker)
     table = window._table
-    for col, width in enumerate((100, 120, 140, 160)):  # total content = 520
+    for col, width in enumerate((100, 120, 140, 160, 180)):  # D46: 5 cols, total = 700
         table.setColumnWidth(col, width)
     hbar = table.horizontalScrollBar()
     hbar.setRange(0, 10000)
     hbar.setValue(0)
     col2 = QRect(220, 0, 140, 20)  # content-x of column 2 = 100+120
     seg = _RowProgressDelegate._fill_segment(table, col2, 0.5)
-    assert (seg.x(), seg.width()) == (220, 40)  # 260 of 520 filled → 40 into col2
+    assert (seg.x(), seg.width()) == (220, 130)  # 350 of 700 filled → 130 into col2
     assert _RowProgressDelegate._fill_segment(table, col2, 0.75).width() == 140
     assert _RowProgressDelegate._fill_segment(table, col2, 0.25).isEmpty()
     # scrolled by 150: same content window must give the same fill width
     hbar.setValue(150)
     seg = _RowProgressDelegate._fill_segment(table, QRect(70, 0, 140, 20), 0.5)
-    assert (seg.x(), seg.width()) == (70, 40)
+    assert (seg.x(), seg.width()) == (70, 130)
     hbar.setValue(0)
 
     captured: list[tuple[int, int]] = []
     table.update = lambda index: captured.append((index.row(), index.column()))  # type: ignore[method-assign]
     window._todo_rows = [1]
     window._on_progress_bytes(10, 100, "F.MP4", 25, 100, 0)
-    assert sorted(captured) == [(1, 0), (1, 1), (1, 2), (1, 3)]  # whole row repaints
+    assert sorted(captured) == [(1, 0), (1, 1), (1, 2), (1, 3), (1, 4)]  # whole row repaints
     window.close()
     i18n.set_language("system")
 
@@ -574,7 +583,7 @@ def test_cancelled_copy_marks_copied_rows(
     window._on_copy()
     _pump_worker(qapp, window._worker)
     assert "остановлено" in window._status.text()
-    statuses = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
+    statuses = [window._table.item(r, 4).text() for r in range(window._table.rowCount())]
     assert sum(1 for s in statuses if s.startswith("Уже скопировано")) == 1
     assert window._copy_btn.isEnabled()  # the rest stays copyable
     window.close()
@@ -590,12 +599,12 @@ def test_finished_file_status_flips_during_copy(qapp, card: Path, store) -> None
     _pump_worker(qapp, window._worker)
     rows = window._table.rowCount()
     assert rows >= 2
-    assert window._table.item(0, 3).text().startswith("Готово к копированию")
+    assert window._table.item(0, 4).text().startswith("Готово к копированию")
     window._todo_rows = list(range(rows))
     window._copy_phase = True  # D42: flip only in the copy phase, not probing
     window._on_progress(1, rows, "first")
-    assert window._table.item(0, 3).text() == "Уже скопировано"
-    assert window._table.item(1, 3).text().startswith("Готово к копированию")  # not finished yet
+    assert window._table.item(0, 4).text() == "Уже скопировано"
+    assert window._table.item(1, 4).text().startswith("Готово к копированию")  # not finished yet
     window.close()
     i18n.set_language("system")
 
@@ -611,7 +620,7 @@ def test_scan_progress_moves_bar_without_flipping_status(qapp, card: Path, store
     window._todo_rows = list(range(window._table.rowCount()))
     window._on_progress(1, 2, "probing")  # probing-phase signal, as the worker sends
     assert window._progress.value() == 500  # bar moved: 1 of 2 probed
-    assert window._table.item(0, 3).text().startswith("Готово к копированию")  # not flipped
+    assert window._table.item(0, 4).text().startswith("Готово к копированию")  # not flipped
     window.close()
     i18n.set_language("system")
 

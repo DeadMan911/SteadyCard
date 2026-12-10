@@ -75,7 +75,7 @@ _DONATE_HOLDER: list[DonateDialog] = []
 
 __all__ = ["MainWindow", "WorkerThread", "default_root_name"]
 
-TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Папка", "Статус")  # D38 (owner)
+TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Дата", "Папка", "Статус")  # D38 + D46 date (owner)
 
 # Canonical strings translated via i18n.t(); the completeness test (test_i18n)
 # checks every one of them has an EN overlay entry.
@@ -708,7 +708,7 @@ class MainWindow(QMainWindow):
         self._main_stack.setCurrentIndex(1 if show else 0)
 
     def _build_table(self) -> QTableWidget:
-        self._table = QTableWidget(0, 4, self)
+        self._table = QTableWidget(0, len(TABLE_HEADERS), self)
         self._table.setObjectName("planTable")
         self._table.verticalHeader().setVisible(False)
         self._table.horizontalHeader().setStretchLastSection(True)
@@ -1163,7 +1163,7 @@ class MainWindow(QMainWindow):
         idx = done - 1  # worker reports done = 1-based count of finished files
         if self._copy_phase and 0 <= idx < len(self._todo_rows):
             row = self._todo_rows[idx]
-            item = self._table.item(row, 3)
+            item = self._table.item(row, 4)  # Статус column (D46: Дата inserted at 2)
             if item is not None and not item.text().startswith(i18n.t("Уже скопировано")):
                 item.setText(i18n.t("Уже скопировано"))
                 self._row_delegate.set_fraction(row, 1.0)
@@ -1386,7 +1386,10 @@ class MainWindow(QMainWindow):
         for row, entry in enumerate(plan.entries):
             self._table.setItem(row, 0, QTableWidgetItem(entry.source.name))
             self._table.setItem(row, 1, QTableWidgetItem(entry.device_label))
-            self._table.setItem(row, 2, QTableWidgetItem(entry.folder))
+            # D46 (owner): record date so shoots are scannable at a glance;
+            # «—» when neither container nor file carries a date.
+            self._table.setItem(row, 2, QTableWidgetItem(entry.record_date or "—"))
+            self._table.setItem(row, 3, QTableWidgetItem(entry.folder))
             # D36 (owner): action words are localized — the raw English
             # tokens (copy/already-copied) read as noise in the RU UI and
             # hid whether a file was already copied.
@@ -1408,7 +1411,7 @@ class MainWindow(QMainWindow):
                     action += f" · {facet}: {i18n.t_reason(reason)}"
             item = QTableWidgetItem(action)
             item.setForeground(QBrush(QColor(TEXT_FAINT)))
-            self._table.setItem(row, 3, item)
+            self._table.setItem(row, 4, item)
         self._table.resizeColumnsToContents()
 
     # ---- retranslate -------------------------------------------------------
