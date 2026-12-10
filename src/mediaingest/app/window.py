@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..copyplan import CopyPlan, PlanEntry, build_plan, execute_copy
-from ..detect.registry import FAMILIES, FamilyStatus
+from ..families import FAMILIES, FamilyStatus
 from ..headers import default_families
 from . import i18n
 from .settings import GuiSettings, make_settings
@@ -53,6 +53,9 @@ UI_STRINGS: tuple[str, ...] = (
     "Корень съёмки — куда копировать",
     "Карта памяти — откуда копировать",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown",
+    "Производители камер",
+    " (нужен образец)",
+    "Детектор ждёт живой образец камеры — до него честный unknown",
     "Фильтр даты аудио",
     "Оставить в плане только аудио за эту дату записи (из BWF); "
     "видео копируется целиком; пусто = без фильтра",
@@ -266,7 +269,7 @@ class MainWindow(QMainWindow):
         self._proxy_hint.setWordWrap(True)
         body.addWidget(self._proxy_hint)
 
-        families_caption = QLabel(i18n.t("Семейства детекта"), card)
+        families_caption = QLabel(i18n.t("Производители камер"), card)
         families_caption.setObjectName("cardTitle")
         body.addWidget(families_caption)
         families_hint = QLabel(
@@ -278,10 +281,12 @@ class MainWindow(QMainWindow):
         body.addWidget(families_hint)
         self._family_checks: dict[str, QCheckBox] = {}
         for info in FAMILIES.values():
-            if info.status is not FamilyStatus.READY:
-                continue
             check = QCheckBox(i18n.t(info.label), card)
-            check.setChecked(info.default_enabled)
+            check.setChecked(info.status is FamilyStatus.READY and info.default_enabled)
+            if info.status is not FamilyStatus.READY:
+                check.setEnabled(False)
+                check.setText(f"{i18n.t(info.label)}{i18n.t(' (нужен образец)')}")
+                check.setToolTip(i18n.t("Детектор ждёт живой образец камеры — до него честный unknown"))
             self._family_checks[info.family_id] = check
             body.addWidget(check)
 

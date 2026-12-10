@@ -25,6 +25,11 @@ _en: dict[str, str] = {
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown": (
         "Which vendors to look for in file metadata; a disabled family yields an honest unknown"
     ),
+    "Производители камер": "Camera manufacturers",
+    " (нужен образец)": " (needs a sample)",
+    "Детектор ждёт живой образец камеры — до него честный unknown": (
+        "The detector awaits a live camera sample — until then, honest unknown"
+    ),
     "Фильтр даты аудио": "Audio date filter",
     "Оставить в плане только аудио за эту дату записи (из BWF); видео копируется целиком; пусто = без фильтра": (
         "Keep only audio recorded on this date (from BWF) in the plan; video is copied in full; empty = no filter"

@@ -30,7 +30,9 @@ from typing import BinaryIO, Final
 
 from .detect import Detection, detect
 from .detect import boxes as boxes_mod
-from .detect.registry import FAMILIES, FamilyStatus
+from .detect.registry import FamilyStatus
+from .detect_ext import gopro as gopro_ext
+from .families import FAMILIES
 from .naming import DeviceKey, FileProfile, MediaKind, is_sidecar_of
 
 __all__ = [
@@ -43,7 +45,22 @@ __all__ = [
 ]
 
 _VIDEO_SUFFIXES: Final = frozenset(
-    {".mp4", ".mov", ".m4v", ".mxf", ".mts", ".m2ts", ".avi", ".mkv", ".webm", ".braw", ".osv", ".lrf"}
+    {
+        ".mp4",
+        ".mov",
+        ".m4v",
+        ".mxf",
+        ".mts",
+        ".m2ts",
+        ".avi",
+        ".mkv",
+        ".webm",
+        ".braw",
+        ".osv",
+        ".lrf",
+        ".insv",
+        ".insp",
+    }
 )
 
 _AUDIO_SUFFIXES: Final = frozenset({".wav", ".bwf", ".mp3", ".flac", ".aif", ".aiff", ".m4a"})
@@ -109,10 +126,15 @@ class ProbeResult:
 
 
 def default_families() -> frozenset[str]:
-    """Families proven and enabled by default (canon registry, ColorSetup rule)."""
+    """Families proven and enabled by default (merged manufacturer view).
+
+    Canon rule: READY + default_enabled.  Local spec-derived extensions
+    (GoPro) are included; NEEDS_SAMPLE manufacturers are not probed until
+    the owner provides a sample.
+    """
     return frozenset(
-        info.family_id
-        for info in FAMILIES.values()
+        family_id
+        for family_id, info in FAMILIES.items()
         if info.status is FamilyStatus.READY and info.default_enabled
     )
 
@@ -255,6 +277,10 @@ def _probe_identity(p: Path) -> tuple[str | None, str | None, str | None, str | 
             serial,
             None if name else "djmd есть, имени устройства в нём нет",
         )
+    gopro_model = gopro_ext.gopro_identity(p)
+    if gopro_model is not None:
+        # Official GPMF spec (DVNM); structure-only, live-confirmation pending.
+        return "GoPro", gopro_model, None, None
     return None, None, None, "ключи модели/серийника в контейнере отсутствуют"
 
 

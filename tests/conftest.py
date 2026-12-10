@@ -169,6 +169,22 @@ def make_djmd_mp4_bytes(sample: bytes) -> bytes:
     return body_head + moov
 
 
+def make_gopro_mov_bytes(*, device_name: str = "HERO13 Black") -> bytes:
+    """GoPro MOV with a GPMF (``gpmd``) metadata track (official GPMF spec):
+    top-level ``DVNM`` entry names the device."""
+    gpmf = b"DVNM" + bytes([0x63, 1]) + struct.pack(">H", len(device_name)) + device_name.encode()
+    gpmf += b"\x00" * ((4 - len(gpmf) % 4) % 4)
+    entry_body = b"\x00" * 6 + b"\x00\x01" + b"\x00" * 70
+    stsd = _box(b"stsd", b"\x00" * 4 + struct.pack(">I", 1) + _box(b"gpmd", entry_body))
+    stsz = _box(b"stsz", b"\x00" * 4 + struct.pack(">II", 0, 1) + struct.pack(">I", len(gpmf)))
+    body_head = _box(b"ftyp", b"isom") + _box(b"mdat", gpmf)
+    sample_offset = len(_box(b"ftyp", b"isom")) + 8
+    stco = _box(b"stco", b"\x00" * 4 + struct.pack(">II", 1, sample_offset))
+    stbl = _box(b"stbl", stsd + stsz + stco)
+    trak = _box(b"trak", _box(b"mdia", _box(b"minf", stbl)))
+    return body_head + _box(b"moov", trak)
+
+
 def make_wav_bytes(
     *,
     channels: int = 2,

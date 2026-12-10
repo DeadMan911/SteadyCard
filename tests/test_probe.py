@@ -13,6 +13,7 @@ from .conftest import (
     make_dji_mp4_bytes,
     make_djmd_bytes,
     make_djmd_mp4_bytes,
+    make_gopro_mov_bytes,
     make_plain_mp4_bytes,
     make_wav_bytes,
 )
@@ -198,6 +199,32 @@ def test_djmd_identity_osmo_nano_360(tmp_path: Path) -> None:
     assert (
         folder_name(result.profile, 1) == "cam1 osmonano dlogm unknown"
     )  # djmd-only factory: no video track
+
+
+def test_gopro_gpmf_identity(tmp_path: Path) -> None:
+    """Official GPMF spec (D20): gpmd track + DVNM device name → GoPro model.
+    Gamma stays unknown (no proven GoPro container tag yet)."""
+    path = tmp_path / "GX010001.MP4"
+    path.write_bytes(make_gopro_mov_bytes(device_name="HERO13 Black"))
+    result = probe_file(path)
+    assert result.profile.device.vendor == "GoPro"
+    assert result.profile.device.model == "HERO13 Black"
+    assert result.profile.device.serial is None
+    assert result.profile.gamma_label is None  # honest: GP-Log tag not proven
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 hero13black unknown unknown"
+
+
+def test_insta360_suffix_recognized_as_video(tmp_path: Path) -> None:
+    """.insv (Insta360) is ISO-BMFF video — kind is structural, identity honest unknown."""
+    path = tmp_path / "VID_20260906_120000_00_001.insv"
+    path.write_bytes(make_plain_mp4_bytes())  # plain ISOBMFF, no vendor keys
+    result = probe_file(path)
+    assert result.profile.kind is MediaKind.VIDEO
+    assert result.profile.device.vendor is None
+    assert result.profile.device.model == "Unknown"
+    assert (result.profile.width, result.profile.height) == (1920, 1080)  # headers still read
 
 
 def test_braw_probe(tmp_path: Path) -> None:
