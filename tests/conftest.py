@@ -1,4 +1,5 @@
 import os
+import struct
 import sys
 from pathlib import Path
 
@@ -9,6 +10,164 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 # Qt tests run without a display (PySide6 offscreen platform).
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+# ---- synthetic container factories (pattern from resolve-color-setup) -------
+# Byte layouts mirror real XAVC-S / DJI keys / BRAW / WAV files probed live in
+# the sibling project, shrunk to a few bytes.  No real card media in the repo.
+
+
+def _box(btype: bytes, payload: bytes) -> bytes:
+    return struct.pack(">I", len(payload) + 8) + btype + payload
+
+
+def _hdlr(handler: bytes) -> bytes:
+    return _box(b"hdlr", b"\x00" * 8 + handler + b"\x00" * 12)
+
+
+def _keys(names: list[str]) -> bytes:
+    body = b"".join(struct.pack(">I", 8 + len(name)) + b"mdta" + name.encode() for name in names)
+    return _box(b"keys", b"\x00" * 4 + struct.pack(">I", len(names)) + body)
+
+
+def _ilst(values: list[str]) -> bytes:
+    items = []
+    for index, value in enumerate(values, start=1):
+        data = _box(b"data", struct.pack(">II", 1, 0) + value.encode("latin-1"))
+        items.append(struct.pack(">I", len(data) + 8) + struct.pack(">I", index) + data)
+    return _box(b"ilst", b"".join(items))
+
+
+def _quicktime_meta(names: list[str], values: list[str]) -> bytes:
+    """QuickTime flavour meta (no version/flags before children)."""
+    return _box(b"meta", _hdlr(b"mdta") + _keys(names) + _ilst(values))
+
+
+def _video_trak(width: int, height: int) -> bytes:
+    """Video track: tkhd (display dims) + stsd/hvc1 (encoded dims)."""
+    tkhd_v0 = (
+        struct.pack(">BBBB", 0, 0, 0, 7)
+        + b"\x00" * 20  # times, track id, reserved, duration (v0)
+        + b"\x00" * 8  # layer, alt group, volume, reserved (v0)
+        + b"\x00" * 36  # matrix
+        + struct.pack(">II", width * 65536, height * 65536)
+    )
+    entry_body = b"\x00" * 6 + b"\x00\x01" + b"\x00" * 16 + struct.pack(">HH", width, height) + b"\x00" * 50
+    stsd = _box(b"stsd", b"\x00" * 4 + struct.pack(">I", 1) + _box(b"hvc1", entry_body))
+    stbl = _box(b"stbl", stsd)
+    mdia = _box(b"mdia", _box(b"tkhd", tkhd_v0) + _hdlr(b"vide") + _box(b"minf", stbl))
+    return _box(b"trak", mdia)
+
+
+def _audio_trak(channels: int, sample_size: int, rate: int) -> bytes:
+    entry_body = (
+        b"\x00" * 6
+        + b"\x00\x01"  # data reference index
+        + b"\x00" * 8  # version, revision, vendor
+        + struct.pack(">HH", channels, sample_size)
+        + b"\x00" * 4  # pre-defined, reserved
+        + struct.pack(">I", rate * 65536)  # 16.16 fixed
+    )
+    stsd = _box(b"stsd", b"\x00" * 4 + struct.pack(">I", 1) + _box(b"mp4a", entry_body))
+    stbl = _box(b"stbl", stsd)
+    mdia = _box(b"mdia", _hdlr(b"soun") + _box(b"minf", stbl))
+    return _box(b"trak", mdia)
+
+
+def make_dji_mp4_bytes(
+    *,
+    model: str = "Pocket 4P",
+    serial: str | None = "ANHXP7B002CM9X2",
+    gamma: str | None = "D-Log",
+    width: int = 3840,
+    height: int = 2160,
+    channels: int = 2,
+    sample_size: int = 24,
+    rate: int = 48000,
+) -> bytes:
+    """DJI MP4: video+audio tracks plus proven qtmeta keys (live-sample layout)."""
+    names = ["com.dji.camera.CameraModel"]
+    values = [model]
+    if serial is not None:
+        names.append("com.dji.camera.CameraSerialNumber")
+        values.append(serial)
+    if gamma is not None:
+        names.append("com.dji.camera.ColorGammaSxS")
+        values.append(gamma)
+    meta = _quicktime_meta(names, values)
+    body = _box(b"ftyp", b"isom") + _box(b"mdat", b"\x00" * 32)
+    body += _box(
+        b"moov",
+        _video_trak(width, height) + _audio_trak(channels, sample_size, rate) + _box(b"udta", meta),
+    )
+    return body
+
+
+def make_plain_mp4_bytes() -> bytes:
+    """No metadata at all: every facet must stay unknown with a reason."""
+    return (
+        _box(b"ftyp", b"isom")
+        + _box(b"mdat", b"\x00" * 16)
+        + _box(b"moov", _video_trak(1920, 1080) + _audio_trak(2, 16, 48000))
+    )
+
+
+def make_wav_bytes(
+    *,
+    channels: int = 2,
+    bits: int = 24,
+    rate: int = 48000,
+    bwf: bool = False,
+    orig_date: str | None = None,
+) -> bytes:
+    """RIFF/WAVE with ``fmt `` chunk; ``bext`` chunk (with OriginationDate) marks BWF."""
+    frame = channels * (bits // 8)
+    fmt = struct.pack("<HHIIHH", 1, channels, rate, rate * frame, frame, bits)
+    chunks = _wave_chunk(b"fmt ", fmt)
+    if bwf:
+        date_field = (orig_date or "0000-00-00").encode("ascii")[:10].ljust(10, b"\x00")
+        bext = b"\x00" * 320 + date_field + b"\x00" * (602 - 330)
+        chunks += _wave_chunk(b"bext", bext)
+    chunks += _wave_chunk(b"data", b"\x00" * 32)
+    body = b"WAVE" + chunks
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+def _wave_chunk(cid: bytes, payload: bytes) -> bytes:
+    data = payload + (b"\x00" if len(payload) & 1 else b"")
+    return cid + struct.pack("<I", len(payload)) + data
+
+
+# ---- fixtures ---------------------------------------------------------------
+
+
+@pytest.fixture
+def dji_card(tmp_path: Path):
+    """Factory: a card folder with DJI clips and WAVs under a subdirectory."""
+
+    def _make(
+        *,
+        first_model: str = "Pocket 4P",
+        second_model: str | None = "Pocket 4P",
+        second_serial: str | None = "ANHXP7B002CM9Y7",
+        with_wav: bool = True,
+    ) -> Path:
+        card = tmp_path / "card"
+        (card / "DCIM" / "100MEDIA").mkdir(parents=True)
+        (card / "DCIM" / "100MEDIA" / "DJI_0001.MP4").write_bytes(
+            make_dji_mp4_bytes(model=first_model, serial="ANHXP7B002CM9X2")
+        )
+        if second_model is not None:
+            (card / "DCIM" / "100MEDIA" / "DJI_0002.MP4").write_bytes(
+                make_dji_mp4_bytes(model=second_model, serial=second_serial)
+            )
+        if with_wav:
+            (card / "AUDIO").mkdir(parents=True, exist_ok=True)
+            (card / "AUDIO" / "REC_0001.WAV").write_bytes(
+                make_wav_bytes(channels=6, bits=32, bwf=True, orig_date="2026-12-10")
+            )
+        return card
+
+    return _make
 
 
 @pytest.fixture(scope="module")

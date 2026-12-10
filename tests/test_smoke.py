@@ -56,14 +56,15 @@ def test_settings_defaults_are_safe(tmp_path: Path) -> None:
     assert again.root_path == "/tmp/shoot"
 
 
-def test_probe_stub_kinds(tmp_path: Path) -> None:
+def test_probe_kinds(tmp_path: Path) -> None:
     video = probe_file(tmp_path / "C0001.mp4")
     audio = probe_file(tmp_path / "REC0001.wav")
     other = probe_file(tmp_path / "notes.txt")
-    assert video.kind is MediaKind.VIDEO
-    assert audio.kind is MediaKind.AUDIO
-    assert other.kind is MediaKind.UNKNOWN
-    assert video.gamma_label is None  # honest unknown until M1
+    assert video.profile.kind is MediaKind.VIDEO
+    assert audio.profile.kind is MediaKind.AUDIO
+    assert other.profile.kind is MediaKind.UNKNOWN
+    assert video.profile.gamma_label is None  # plain mp4: no proven gamma tags
+    assert video.gamma_reason is not None  # unknown stays honest with a reason
 
 
 def test_window_opens(qapp: QApplication) -> None:

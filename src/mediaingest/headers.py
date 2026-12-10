@@ -1,35 +1,117 @@
-"""Lightweight header probing of media files (M1 implements real parsers).
+"""Real header probing of media files (M1).
 
 ``probe_file`` is the single entry point that turns a file on a card into a
-:class:`~mediaingest.naming.FileProfile`.  The M0 scaffold only classifies
-the *container kind* by suffix (mp4/mov family = video container,
-wav/bwf family = audio container) — that is container structure, not
-profile guessing.  Every profile facet (model, serial, gamma, resolution,
-audio layout) stays honestly unknown until M1 wires the real readers:
+:class:`~mediaingest.naming.FileProfile`.  Every facet is read from *proven*
+container structures only (tier T1, ``docs/ARCHITECTURE.md`` §4):
 
-* gamma/primaries — vendored vendor detectors (``detect/``, synced from
-  resolve-color-setup): Sony NRT XML, Panasonic P2 XML, DJI keys/djmd,
-  BRAW slate, colr/CICP;
-* model/serial — ``qtmeta`` keys where provably present;
-* resolution — video-track header via the vendored box parser;
-* audio channels/bit depth — audio-track header; WAV/BWF ``fmt `` chunk.
+* gamma/primaries — vendored vendor detectors (``mediaingest.detect``, synced
+  from resolve-color-setup): Sony NRT XML, Panasonic P2 XML, DJI keys/djmd,
+  BRAW slate, colr/CICP — gated by enabled families;
+* model/serial — proven metadata keys only: DJI ``com.dji.camera.*`` keys,
+  BRAW slate ``camera_type``/``manufacturer``, Panasonic P2 ``<ModelName>``.
+  Sony NRT carries no proven device field → model stays unknown;
+* resolution — video-track header: ``stsd`` visual sample entry (encoded
+  dimensions), fallback ``tkhd`` (display dimensions, 16.16 fixed point);
+* audio — ``stsd`` audio sample entry (channels / sample size / rate); for
+  WAV/BWF the ``fmt `` chunk (+ ``bext`` marks BWF).  Anything else (mp3,
+  flac, aiff) is not parsed → honest unknowns.
+
+Unknown facets stay ``None`` with a human-readable reason on
+:class:`ProbeResult` — never guessed from filenames.
 """
 
 from __future__ import annotations
 
+import re
+import struct
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import BinaryIO, Final
 
+from .detect import Detection, detect
+from .detect import boxes as boxes_mod
+from .detect.registry import FAMILIES, FamilyStatus
 from .naming import DeviceKey, FileProfile, MediaKind
 
-__all__ = ["probe_file"]
+__all__ = ["ProbeResult", "default_families", "probe_file"]
 
 _VIDEO_SUFFIXES: Final = frozenset({".mp4", ".mov", ".m4v", ".mxf", ".mts", ".m2ts", ".avi", ".mkv", ".webm"})
+# .m4a is an ISO container with a sound track → probed like video audio;
+# formats without a parsed header (.mp3, .flac, .aif…) stay honest unknowns.
 _AUDIO_SUFFIXES: Final = frozenset({".wav", ".bwf", ".mp3", ".flac", ".aif", ".aiff", ".m4a"})
 
+# Vendor wording for proven canon gamma ids (mirrors ColorSetup inspector).
+_GAMMA_LABELS: Final[dict[str, str]] = {
+    "s-log3-cine": "S-Log3.Cine",
+    "s-log3": "S-Log3",
+    "s-log2": "S-Log2",
+    "v-log": "V-Log",
+    "d-log": "D-Log",
+    "d-log-m": "D-Log M",
+    "d-log2": "D-Log2",
+    "d-cinelike": "D-Cinelike",
+    "hlg": "Rec.2100 HLG",
+    "pq": "PQ",
+    "rec709": "Rec.709",
+}
 
-def probe_file(path: str | Path) -> FileProfile:
-    """Probe one file into a profile (M0: kind by suffix, facets unknown)."""
+# Proven device-identity keys (T1): DJI keys verified on live Pocket 4P
+# samples in resolve-color-setup tests; BRAW slate ``camera_type``/``
+# manufacturer`` proven on live BRAW files; P2 ``<ModelName>`` sits in the
+# same XML the gamma detector reads.
+_DJI_MODEL_KEY: Final = "com.dji.camera.CameraModel"
+_DJI_SERIAL_KEY: Final = "com.dji.camera.CameraSerialNumber"
+_P2_MODEL_RE: Final = re.compile(r"<ModelName>\s*([^<]+?)\s*</ModelName>", re.IGNORECASE)
+_P2_MANUFACTURER_RE: Final = re.compile(r"<Manufacturer>\s*([^<]+?)\s*</Manufacturer>", re.IGNORECASE)
+_DATE_RE: Final = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    """Probe outcome: the profile plus why each unknown facet stayed unknown."""
+
+    profile: FileProfile
+    gamma_source: str | None = None  # e.g. "nrt", "p2-xml", "dji-meta", "colr"
+    gamma_reason: str | None = None
+    model_reason: str | None = None
+    resolution_reason: str | None = None
+    audio_reason: str | None = None
+    date_reason: str | None = None  # why the BWF record date is unknown
+
+    @property
+    def unknown_reasons(self) -> dict[str, str]:
+        """Facet → reason map for the report (only facets that are unknown).
+
+        Gamma and resolution have no slot in the audio-recorder folder
+        contract (``rec_<NN>…``), so their unknowns are not reported.
+        """
+        out: dict[str, str] = {}
+        if self.gamma_reason and self.profile.kind is not MediaKind.AUDIO:
+            out["gamma"] = self.gamma_reason
+        if self.model_reason:
+            out["model"] = self.model_reason
+        if self.resolution_reason and self.profile.kind is not MediaKind.AUDIO:
+            out["resolution"] = self.resolution_reason
+        if self.audio_reason:
+            out["audio"] = self.audio_reason
+        return out
+
+
+def default_families() -> frozenset[str]:
+    """Families proven and enabled by default (canon registry, ColorSetup rule)."""
+    return frozenset(
+        info.family_id
+        for info in FAMILIES.values()
+        if info.status is FamilyStatus.READY and info.default_enabled
+    )
+
+
+def probe_file(
+    path: str | Path,
+    *,
+    enabled_families: frozenset[str] | None = None,
+) -> ProbeResult:
+    """Probe one file into a profile; unknown facets stay ``None`` + reason."""
     p = Path(path)
     suffix = p.suffix.lower()
     if suffix in _VIDEO_SUFFIXES:
@@ -38,8 +120,323 @@ def probe_file(path: str | Path) -> FileProfile:
         kind, role = MediaKind.AUDIO, "rec"
     else:
         kind, role = MediaKind.UNKNOWN, "dev"
-    return FileProfile(
+
+    if kind is MediaKind.UNKNOWN:
+        return _unknown_container(p, role)
+
+    gamma_label, gamma_source, gamma_reason = _probe_gamma(p, enabled_families)
+    vendor, model, serial, model_reason = _probe_identity(p)
+    if vendor is None and kind is MediaKind.AUDIO:
+        model_reason = model_reason or "WAV/BWF-заголовок не содержит модели устройства"
+
+    record_date: str | None = None
+    resolution_reason: str | None
+    if kind is MediaKind.AUDIO and suffix in {".wav", ".bwf"}:
+        channels, bit_depth, sample_rate, record_date, audio_reason = _probe_wav(p)
+        width = height = None
+        resolution_reason = "у звука нет разрешения"
+    else:
+        width, height, resolution_reason = _probe_iso_video(p)
+        channels, bit_depth, sample_rate, audio_reason = _probe_iso_audio(p)
+        if kind is MediaKind.AUDIO:
+            resolution_reason = "у звука нет разрешения"
+            width = height = None
+
+    profile = FileProfile(
         path=p,
-        device=DeviceKey(role=role, vendor=None, model="Unknown"),
+        device=DeviceKey(role=role, vendor=vendor, model=model or "Unknown", serial=serial),
         kind=kind,
+        gamma_label=gamma_label,
+        width=width,
+        height=height,
+        audio_channels=channels,
+        audio_bit_depth=bit_depth,
+        sample_rate=sample_rate,
+        record_date=record_date,
     )
+    return ProbeResult(
+        profile=profile,
+        gamma_source=gamma_source,
+        gamma_reason=gamma_reason,
+        model_reason=model_reason,
+        resolution_reason=resolution_reason,
+        audio_reason=audio_reason,
+        date_reason=None if record_date else "дата записи в заголовке не читается (нет bext OriginationDate)",
+    )
+
+
+# ---- unknown containers ----------------------------------------------------
+
+
+def _unknown_container(p: Path, role: str) -> ProbeResult:
+    return ProbeResult(
+        profile=FileProfile(
+            path=p,
+            device=DeviceKey(role=role, vendor=None, model="Unknown"),
+            kind=MediaKind.UNKNOWN,
+        ),
+        gamma_reason="тип контейнера не распознан",
+        model_reason="тип контейнера не распознан",
+        resolution_reason="тип контейнера не распознан",
+        audio_reason="тип контейнера не распознан",
+    )
+
+
+# ---- gamma (vendored detector registry) ------------------------------------
+
+
+def _probe_gamma(
+    p: Path,
+    enabled_families: frozenset[str] | None,
+) -> tuple[str | None, str | None, str | None]:
+    families = default_families() if enabled_families is None else enabled_families
+    det: Detection = detect(p, enabled_families=families)
+    if not det.detected:
+        return None, None, det.skip_reason or "профиль не найден в файле"
+    label = det.note or _GAMMA_LABELS.get(det.gamma or "") or det.gamma
+    return label, det.source, None
+
+
+# ---- device identity (proven keys only) ------------------------------------
+
+
+def _probe_identity(p: Path) -> tuple[str | None, str | None, str | None, str | None]:
+    """Return ``(vendor, model, serial, model_reason)`` from proven keys."""
+    keys = _read_keys(p)
+    if _DJI_MODEL_KEY in keys or _DJI_SERIAL_KEY in keys:
+        return (
+            "DJI",
+            keys.get(_DJI_MODEL_KEY),
+            keys.get(_DJI_SERIAL_KEY),
+            None if _DJI_MODEL_KEY in keys else "ключи DJI есть, модели в них нет",
+        )
+    if keys.get("camera_type") and "Blackmagic" in keys.get("manufacturer", ""):
+        return "Blackmagic", keys["camera_type"], None, None
+    vendor, model = _read_p2_identity(p)
+    if vendor is not None:
+        return vendor, model, None, None
+    return None, None, None, "ключи модели/серийника в контейнере отсутствуют"
+
+
+def _read_keys(p: Path) -> dict[str, str]:
+    """QuickTime meta keys; for BRAW the ``moov`` sits at the tail."""
+    from .detect.qtmeta import read_metadata_keys
+
+    if p.suffix.lower() == ".braw":
+        moov = boxes_mod.find_tail_box(p, b"moov")
+        if moov is not None:
+            return read_metadata_keys(p, start=moov)
+    return read_metadata_keys(p)
+
+
+def _read_p2_identity(p: Path) -> tuple[str | None, str | None]:
+    """``<Manufacturer>``/``<ModelName>`` from the P2 XML the detector reads."""
+    try:
+        with p.open("rb") as fh:
+            fh.seek(0, 2)
+            end = fh.tell()
+            for box in boxes_mod.open_boxes(fh, 0, end):
+                if box.btype != b"meta":
+                    continue
+                for inner in boxes_mod.open_boxes(fh, box.payload + 4, box.end):
+                    if inner.btype != b"xml " or inner.size > 1024 * 1024:
+                        continue
+                    text = boxes_mod.read_payload(fh, inner).decode("utf-8", "replace")
+                    if "P2:CameraMetadata" not in text and "Panasonic" not in text:
+                        continue
+                    manufacturer = _P2_MANUFACTURER_RE.search(text)
+                    model = _P2_MODEL_RE.search(text)
+                    if manufacturer or model:
+                        return (
+                            manufacturer.group(1) if manufacturer else "Panasonic",
+                            model.group(1) if model else None,
+                        )
+    except OSError:
+        return None, None
+    return None, None
+
+
+# ---- ISO-BMFF track headers ------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Track:
+    handler: bytes
+    tkhd_dims: tuple[int, int] | None
+    entry: bytes | None  # stsd first-entry payload
+
+
+def _iso_tracks(p: Path) -> list[_Track]:
+    tracks: list[_Track] = []
+    try:
+        with p.open("rb") as fh:
+            fh.seek(0, 2)
+            end = fh.tell()
+            if end <= 0:
+                return tracks
+            for top in boxes_mod.open_boxes(fh, 0, end):
+                if top.btype != b"moov":
+                    continue
+                for trak in boxes_mod.open_boxes(fh, top.payload, top.end):
+                    if trak.btype != b"trak":
+                        continue
+                    tracks.append(_read_trak(fh, trak))
+    except OSError:
+        return tracks
+    return tracks
+
+
+def _read_trak(fh: BinaryIO, trak: boxes_mod.Box) -> _Track:
+    handler = b""
+    tkhd_dims: tuple[int, int] | None = None
+    entry: bytes | None = None
+    for child in boxes_mod.open_boxes(fh, trak.payload, trak.end):
+        if child.btype == b"tkhd":
+            tkhd_dims = _tkhd_dims(boxes_mod.read_payload(fh, child, limit=256))
+        elif child.btype == b"mdia":
+            for media in boxes_mod.open_boxes(fh, child.payload, child.end):
+                if media.btype == b"hdlr":
+                    head = boxes_mod.read_payload(fh, media, limit=64)
+                    handler = head[8:12] if len(head) >= 12 else b""
+                elif media.btype == b"minf":
+                    for info in boxes_mod.open_boxes(fh, media.payload, media.end):
+                        if info.btype != b"stbl":
+                            continue
+                        for leaf in boxes_mod.open_boxes(fh, info.payload, info.end):
+                            if leaf.btype == b"stsd":
+                                entry = _stsd_entry(boxes_mod.read_payload(fh, leaf))
+    return _Track(handler=handler, tkhd_dims=tkhd_dims, entry=entry)
+
+
+def _tkhd_dims(payload: bytes) -> tuple[int, int] | None:
+    """Track width/height from ``tkhd`` (16.16 fixed point per ISO 14496-12)."""
+    if len(payload) < 76:
+        return None
+    offset = 80 if payload[0] == 1 else 68
+    if len(payload) < offset + 8:
+        return None
+    width = int.from_bytes(payload[offset : offset + 4], "big")
+    height = int.from_bytes(payload[offset + 4 : offset + 8], "big")
+    if width == 0 and height == 0:
+        return None
+    return round(width / 65536), round(height / 65536)
+
+
+def _stsd_entry(payload: bytes | None) -> bytes | None:
+    """First sample-entry payload of ``stsd`` (``None`` when malformed)."""
+    if payload is None or len(payload) < 16:
+        return None
+    size = int.from_bytes(payload[8:12], "big")
+    if size < 16 or 8 + size > len(payload):
+        return None
+    return payload[16 : 8 + size]
+
+
+def _entry_dims(entry: bytes) -> tuple[int, int] | None:
+    """Encoded width/height of a visual sample entry (offsets per ISO 14496-12)."""
+    if len(entry) < 28:
+        return None
+    width = int.from_bytes(entry[24:26], "big")
+    height = int.from_bytes(entry[26:28], "big")
+    if width == 0 and height == 0:
+        return None
+    return width, height
+
+
+def _entry_audio(entry: bytes) -> tuple[int, int, int] | None:
+    """``(channels, sample_size, sample_rate)`` of an audio sample entry.
+
+    Layout per ISO 14496-12: SampleEntry header (8 bytes) + version/revision/
+    vendor (8) → channels@16, sample size@18, rate@24 (16.16 fixed).
+    """
+    if len(entry) < 28:
+        return None
+    channels = int.from_bytes(entry[16:18], "big")
+    sample_size = int.from_bytes(entry[18:20], "big")
+    sample_rate = int.from_bytes(entry[24:28], "big") >> 16  # 16.16 fixed point
+    if channels == 0:
+        return None
+    return channels, sample_size, sample_rate
+
+
+def _probe_iso_video(p: Path) -> tuple[int | None, int | None, str | None]:
+    tracks = _iso_tracks(p)
+    for track in tracks:
+        if track.handler != b"vide":
+            continue
+        dims = _entry_dims(track.entry) if track.entry else None
+        if dims is None:
+            dims = track.tkhd_dims
+        if dims is not None:
+            return dims[0], dims[1], None
+    if any(track.handler == b"vide" for track in tracks):
+        return None, None, "видеодорожка есть, размеры в заголовках не читаются"
+    return None, None, "видеодорожка в контейнере не найдена"
+
+
+def _probe_iso_audio(p: Path) -> tuple[int | None, int | None, int | None, str | None]:
+    tracks = _iso_tracks(p)
+    for track in tracks:
+        if track.handler != b"soun" or track.entry is None:
+            continue
+        audio = _entry_audio(track.entry)
+        if audio is not None:
+            channels, sample_size, sample_rate = audio
+            return (
+                channels,
+                sample_size or None,
+                sample_rate or None,
+                None if sample_size else "каналы есть, битность в заголовке нулевая",
+            )
+    if any(track.handler == b"soun" for track in tracks):
+        return None, None, None, "аудиодорожка есть, разметка в заголовке не читается"
+    return None, None, None, "аудиодорожка в контейнере не найдена"
+
+
+# ---- WAV/BWF ---------------------------------------------------------------
+
+
+def _probe_wav(p: Path) -> tuple[int | None, int | None, int | None, str | None, str | None]:
+    """``(channels, bit_depth, sample_rate, record_date, reason)`` from chunks.
+
+    ``fmt `` carries channels/rate/depth; ``bext`` (BWF, EBU Tech 3285) carries
+    the proven OriginationDate (YYYY-MM-DD) used by the audio date filter.
+    """
+    try:
+        with p.open("rb") as fh:
+            head = fh.read(12)
+            if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+                return None, None, None, None, "файл не RIFF/WAVE"
+            size = p.stat().st_size
+            fmt: bytes | None = None
+            bext_date: str | None = None
+            pos = 12
+            while pos + 8 <= size:
+                fh.seek(pos)
+                chunk_head = fh.read(8)
+                if len(chunk_head) < 8:
+                    break
+                cid, csize = struct.unpack("<4sI", chunk_head)
+                if cid == b"fmt " and fmt is None:
+                    body = fh.read(min(csize, 40))
+                    if len(body) >= 16:
+                        fmt = body
+                elif cid == b"bext" and csize >= 338:
+                    # Description[256] Originator[32] OriginatorReference[32]
+                    # OriginationDate[10] OriginationTime[8]
+                    raw = fh.read(338)[320:330]
+                    text = raw.decode("ascii", "replace").strip()
+                    bext_date = text if _DATE_RE.fullmatch(text) else None
+                pos += 8 + csize + (csize & 1)
+            if fmt is None:
+                return None, None, None, bext_date, "fmt -chunk не найден"
+            channels, sample_rate, _avg, _block, bit_depth = struct.unpack("<HIIHH", fmt[2:16])
+            return (
+                channels or None,
+                bit_depth or None,
+                sample_rate or None,
+                bext_date,
+                None,
+            )
+    except OSError as exc:
+        return None, None, None, None, f"файл не читается: {exc}"

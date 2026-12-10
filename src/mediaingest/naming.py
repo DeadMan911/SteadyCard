@@ -66,6 +66,7 @@ class FileProfile:
     audio_channels: int | None = None
     audio_bit_depth: int | None = None
     sample_rate: int | None = None  # report-only facet; not part of folder names (Q1)
+    record_date: str | None = None  # proven BWF bext OriginationDate (YYYY-MM-DD); audio date filter
 
     @property
     def resolution(self) -> str:
