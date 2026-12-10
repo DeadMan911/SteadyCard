@@ -134,6 +134,60 @@ def themed_app(qapp):  # noqa: ANN001
     return qapp
 
 
+def test_watcher_dialog_queue_flow(qapp, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """M3: offered cards form a dialog queue; master switch gates copy; never works."""
+    card_a = tmp_path / "CARD_A"
+    card_b = tmp_path / "CARD_B"
+    for card in (card_a, card_b):
+        card.mkdir()
+        (card / "DJI_0001.MP4").write_bytes(make_dji_mp4_bytes(serial="SN001"))
+
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window._on_volume_offered(str(card_a), "card", ["тест"])
+    window._on_volume_offered(str(card_b), "card", ["тест"])  # queued behind A
+
+    assert window._dialog is not None
+    assert Path(window._dialog.mount).name == "CARD_A"
+    assert window._queue == [str(card_b)]
+    assert not window._dialog._copy_btn.isEnabled()  # copy master off → gated
+
+    window._close_dialog_next()  # skip A → B shows next
+    assert window._dialog is not None and Path(window._dialog.mount).name == "CARD_B"
+
+    window._on_dialog_never(window._dialog)  # «никогда» → closes + persists
+    assert window._dialog is None
+    assert window._queue == []
+    assert "card_b" in window._never_set()
+
+    window._on_volume_offered(str(card_b), "card", ["тест"])  # never silences
+    assert window._dialog is None
+    window.close()
+    i18n.set_language("system")
+
+
+def test_watcher_dialog_copy_runs_copy(qapp, tmp_path: Path, store) -> None:  # noqa: ANN001
+    card = tmp_path / "CARDC"
+    card.mkdir()
+    (card / "DJI_0001.MP4").write_bytes(make_dji_mp4_bytes(serial="SN001"))
+    root = tmp_path / "shoot"
+    root.mkdir()
+
+    settings = GuiSettings(language="ru", copy_enabled=True, watch_enabled=False)
+    window = MainWindow(settings, store=store, root_dir=str(root))
+    window._on_volume_offered(str(card), "card", ["тест"])
+    assert window._dialog is not None
+    assert window._dialog._copy_btn.isEnabled()
+    window._dialog.copy_requested.emit()
+    worker = window._worker
+    assert worker is not None
+    worker.wait(30000)
+    qapp.processEvents()
+    assert (root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4").is_file()
+    assert window._dialog is None
+    window.close()
+    i18n.set_language("system")
+
+
 def test_screenshot(themed_app, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
     """Offscreen self-test render → reports/gui/m2_window.png (owner check)."""
     qapp = themed_app
