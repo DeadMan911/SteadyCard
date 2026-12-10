@@ -266,12 +266,87 @@ def assign_numbers(profiles: list[FileProfile]) -> dict[DeviceKey, int]:
     return numbers
 
 
-def plan_folders(profiles: list[FileProfile]) -> dict[tuple[DeviceKey, str, str, str], str]:
-    """Map each group key to its folder name (representative = first file seen)."""
-    numbers = assign_numbers(profiles)
+def _folder_key(profile: FileProfile) -> tuple[str, str]:
+    """(prefix, suffix) of a folder name with the number stripped (D41)."""
+    name = folder_name(profile, 1)
+    prefix, _, suffix = name.partition(" ")
+    return prefix.rstrip("1"), suffix
+
+
+def plan_folders(
+    profiles: list[FileProfile],
+    existing: dict[tuple[str, str], set[int]] | None = None,
+    serial_numbers: dict[str, int] | None = None,
+    folder_owners: dict[tuple[tuple[str, str], int], str] | None = None,
+) -> dict[tuple[DeviceKey, str, str, str], str]:
+    """Map each group key to its folder name (representative = first file seen).
+
+    D41 (owner): two bodies of one model must land in different folders —
+    also across separate runs into the same destination.  ``existing`` maps
+    (prefix, suffix) of already-present destination folders to their numbers;
+    ``serial_numbers`` maps body serials recorded in the destination ledger
+    to the number they already own there; ``folder_owners`` maps
+    ((prefix, suffix), number) to the serial proven to own that folder.  A
+    known serial reuses its number; a new serial bumps past a folder proven
+    to belong to a different body; anything unproven keeps today's plain
+    first-appearance numbering (legacy destinations without serials are
+    never renumbered underfoot).
+    """
+    numbers = _assign_numbers(profiles, existing, serial_numbers, folder_owners)
     folders: dict[tuple[DeviceKey, str, str, str], str] = {}
     for profile in profiles:
         key = group_key(profile)
         if key not in folders:
             folders[key] = folder_name(profile, numbers[profile.device])
     return folders
+
+
+def _assign_numbers(
+    profiles: list[FileProfile],
+    existing: dict[tuple[str, str], set[int]] | None,
+    serial_numbers: dict[str, int] | None,
+    folder_owners: dict[tuple[tuple[str, str], int], str] | None,
+) -> dict[DeviceKey, int]:
+    if existing is None:
+        return assign_numbers(profiles)
+    serial_numbers = serial_numbers or {}
+    folder_owners = folder_owners or {}
+    # representative (first-seen) profile per device, in first-appearance order
+    reps: list[FileProfile] = []
+    seen: set[DeviceKey] = set()
+    for profile in profiles:
+        if profile.device not in seen:
+            seen.add(profile.device)
+            reps.append(profile)
+    used: dict[tuple[str, str], set[int]] = {k: set(v) for k, v in existing.items()}
+    # numbers this plan's known bodies will reuse — globals must not land on them
+    reserved: dict[tuple[str, str], set[int]] = {}
+    for rep in reps:
+        serial = rep.device.serial
+        if serial is not None and serial in serial_numbers:
+            reserved.setdefault(_folder_key(rep), set()).add(serial_numbers[serial])
+    numbers: dict[DeviceKey, int] = {}
+    assigned: dict[tuple[str, str], set[int]] = {}
+    counter = 1
+    for rep in reps:
+        key = _folder_key(rep)
+        serial = rep.device.serial
+        if serial is not None and serial in serial_numbers:
+            number = serial_numbers[serial]  # same body as a previous run
+        else:
+            number = counter
+            while number in reserved.get(key, set()) or number in assigned.get(key, set()):
+                number += 1
+            owner = folder_owners.get((key, number))
+            if serial is not None and owner is not None and owner != serial:
+                # folder proven to belong to another body — take the next
+                # number free for this suffix (destination + this plan)
+                taken = used.get(key, set()) | assigned.get(key, set()) | reserved.get(key, set())
+                number = 1
+                while number in taken:
+                    number += 1
+            counter = max(counter, number + 1)
+        numbers[rep.device] = number
+        used.setdefault(key, set()).add(number)
+        assigned.setdefault(key, set()).add(number)
+    return numbers

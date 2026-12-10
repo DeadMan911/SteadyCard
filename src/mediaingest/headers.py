@@ -90,6 +90,7 @@ _GAMMA_LABELS: Final[dict[str, str]] = {
 _DJI_MODEL_KEY: Final = "com.dji.camera.CameraModel"
 _DJI_SERIAL_KEY: Final = "com.dji.camera.CameraSerialNumber"
 _P2_MODEL_RE: Final = re.compile(r"<ModelName>\s*([^<]+?)\s*</ModelName>", re.IGNORECASE)
+_GLOBAL_CLIP_ID_RE: Final = re.compile(r"<GlobalClipID>\s*([0-9A-Fa-f]+)\s*</GlobalClipID>", re.IGNORECASE)
 _P2_MANUFACTURER_RE: Final = re.compile(r"<Manufacturer>\s*([^<]+?)\s*</Manufacturer>", re.IGNORECASE)
 _DATE_RE: Final = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -261,12 +262,23 @@ def _probe_identity(p: Path) -> tuple[str | None, str | None, str | None, str | 
         )
     if keys.get("camera_type") and "Blackmagic" in keys.get("manufacturer", ""):
         return "Blackmagic", keys["camera_type"], None, None
-    vendor, model = _read_p2_identity(p)
+    vendor, model, p2_serial = _read_p2_identity(p)
     if vendor is not None:
-        return vendor, model, None, None
+        return vendor, model, p2_serial, None
     sidecar = _read_sony_sidecar_identity(p)
     if sidecar is not None:
+        # D41 (owner): Sony writes the sidecar serial as the 0xFFFFFFFF
+        # placeholder, but the MP4's own KLV camera metadata carries the
+        # real body serial («ILCE-7SM3 4500307») — two bodies of one model
+        # separate by it (live-verified on the owner's archive).
+        if sidecar[2] is None:
+            embedded = _read_sony_mp4_identity(p)
+            if embedded is not None and embedded[0] == sidecar[1]:
+                return sidecar[0], sidecar[1], embedded[1], None
         return sidecar
+    embedded = _read_sony_mp4_identity(p)  # D41: no sidecar on the card
+    if embedded is not None:
+        return "Sony", embedded[0], embedded[1], None
     djmd = _read_djmd_identity(p)
     if djmd is not None:
         name, serial = djmd
@@ -277,10 +289,10 @@ def _probe_identity(p: Path) -> tuple[str | None, str | None, str | None, str | 
             serial,
             None if name else "djmd есть, имени устройства в нём нет",
         )
-    gopro_model = gopro_ext.gopro_identity(p)
+    gopro_model, gopro_serial = gopro_ext.gopro_body_identity(p)  # DVNM + DVID
     if gopro_model is not None:
-        # Official GPMF spec (DVNM); structure-only, live-confirmation pending.
-        return "GoPro", gopro_model, None, None
+        # Official GPMF spec (DVNM/DVID); no live GoPro sample yet (D41).
+        return "GoPro", gopro_model, gopro_serial, None
     return None, None, None, "ключи модели/серийника в контейнере отсутствуют"
 
 
@@ -347,6 +359,36 @@ def _read_sony_sidecar_identity(p: Path) -> tuple[str, str, str | None, str | No
     return None
 
 
+# D41: Sony KLV camera metadata inside the MP4 carries «<model> <serial>»
+# (live-verified 2026-12-10 on the owner's card + archive: «ILCE-7SM3
+# 4500307» at ~256 KiB into every clip of that body; a second body reads
+# 3786497).  The sidecar serialNo is a 0xFFFFFFFF placeholder, so this
+# embedded pair is the only per-body identity Sony provides.
+_SONY_EMBEDDED_RE: Final = re.compile(rb"((?:ILCE|ILME|NEX|DSC)-[A-Z0-9]{2,}(?:-[A-Z0-9]+)?) (\d{7})\x00")
+_SONY_EMBEDDED_LIMIT: Final = 4 * 1024 * 1024
+
+
+def _read_sony_mp4_identity(p: Path) -> tuple[str, str] | None:
+    """(model, body serial) from the KLV packet in the MP4 head (D41)."""
+    try:
+        with p.open("rb") as fh:
+            budget = _SONY_EMBEDDED_LIMIT
+            overlap = b""
+            while budget > 0:
+                chunk = fh.read(min(256 * 1024, budget))
+                if not chunk:
+                    break
+                budget -= len(chunk)
+                data = overlap + chunk
+                match = _SONY_EMBEDDED_RE.search(data)
+                if match is not None:
+                    return match.group(1).decode("ascii"), match.group(2).decode("ascii")
+                overlap = data[-64:]  # a match may straddle the chunk edge
+    except OSError:
+        return None
+    return None
+
+
 _SONY_DEVICE_RE: Final = re.compile(
     r'<Device\s+manufacturer="(?P<vendor>[^"]+)"\s+modelName="(?P<model>[^"]+)"'
     r'(?:\s+serialNo="(?P<serial>[^"]*)")?',
@@ -366,8 +408,16 @@ def _read_keys(p: Path) -> dict[str, str]:
     return read_metadata_keys(p)
 
 
-def _read_p2_identity(p: Path) -> tuple[str | None, str | None]:
-    """``<Manufacturer>``/``<ModelName>`` from the P2 XML the detector reads."""
+def _read_p2_identity(p: Path) -> tuple[str | None, str | None, str | None]:
+    """``<Manufacturer>``/``<ModelName>`` + UMID body fingerprint (D41).
+
+    Panasonic writes no serial into the P2 XML, but the UMID
+    ``<GlobalClipID>`` carries a body-constant segment (hex chars 32:48)
+    that is identical across clips/cards/dates of one GH7 (live-verified
+    2026-12-10 on four separate shoots); the per-clip counter sits in
+    chars 48:56.  Used as the serial fingerprint: if a second body shared
+    it, separation degrades to today's merge — never a false split.
+    """
     try:
         with p.open("rb") as fh:
             fh.seek(0, 2)
@@ -384,13 +434,16 @@ def _read_p2_identity(p: Path) -> tuple[str | None, str | None]:
                     manufacturer = _P2_MANUFACTURER_RE.search(text)
                     model = _P2_MODEL_RE.search(text)
                     if manufacturer or model:
+                        umid = _GLOBAL_CLIP_ID_RE.search(text)
+                        serial = f"UMID{umid.group(1)[32:48]}" if umid and len(umid.group(1)) >= 48 else None
                         return (
                             manufacturer.group(1) if manufacturer else "Panasonic",
                             model.group(1) if model else None,
+                            serial,
                         )
     except OSError:
-        return None, None
-    return None, None
+        return None, None, None
+    return None, None, None
 
 
 # ---- ISO-BMFF track headers ------------------------------------------------

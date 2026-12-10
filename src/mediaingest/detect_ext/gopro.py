@@ -72,22 +72,37 @@ def _gpmd_track_boxes(fh: BinaryIO, start: int, end: int) -> bytes | None:
     return None
 
 
-def gpmf_device_name(sample: bytes) -> str | None:
-    """Top-level ``DVNM`` entry of a GPMF sample (official spec structure)."""
+def _gpmf_strings(sample: bytes, depth: int = 0) -> dict[bytes, str]:
+    """``'c'``-typed GPMF entries (recursing into nested DEVC), spec structure."""
+    found: dict[bytes, str] = {}
     pos = 0
-    while pos + 8 <= len(sample):
+    while pos + 8 <= len(sample) and depth < 4:
         key = sample[pos : pos + 4]
+        etype = sample[pos + 4]
         struct_size = sample[pos + 5]
         repeat = struct.unpack(">H", sample[pos + 6 : pos + 8])[0]
         total = struct_size * repeat
-        if total <= 0:
-            return None
         payload = sample[pos + 8 : pos + 8 + total]
-        if key == b"DVNM" and sample[pos + 4] == 0x63:  # type 'c'
-            name = payload.decode("ascii", "replace").strip().rstrip("\x00").strip()
-            return name or None
+        if etype == 0 and total > 0:  # nested container (DEVC)
+            found.update(_gpmf_strings(payload, depth + 1))
+        elif etype == 0x63 and total > 0 and key not in found:  # type 'c'
+            text = payload.decode("ascii", "replace").strip().rstrip("\x00").strip()
+            if text:
+                found[key] = text
+        if total <= 0 and etype != 0:
+            break
         pos += 8 + total + ((4 - total % 4) % 4)
-    return None
+    return found
+
+
+def gpmf_device_name(sample: bytes) -> str | None:
+    """Top-level ``DVNM`` entry of a GPMF sample (official spec structure)."""
+    return _gpmf_strings(sample).get(b"DVNM")
+
+
+def gpmf_device_serial(sample: bytes) -> str | None:
+    """``DVID`` entry of a GPMF sample — the GoPro body serial (D41, spec)."""
+    return _gpmf_strings(sample).get(b"DVID")
 
 
 def gopro_device_name(path: str | Path) -> str | None:
@@ -108,6 +123,22 @@ def gopro_device_name(path: str | Path) -> str | None:
 def gopro_identity(path: str | Path) -> str | None:
     """Model string of a GoPro file (``None`` when not GoPro)."""
     return gopro_device_name(path)
+
+
+def gopro_body_identity(path: str | Path) -> tuple[str | None, str | None]:
+    """(model, body serial) of a GoPro file — (None, None) when not GoPro."""
+    p = Path(path)
+    try:
+        with p.open("rb") as fh:
+            fh.seek(0, 2)
+            end = fh.tell()
+            found = _gpmd_track_boxes(fh, 0, end)
+    except OSError:
+        return None, None
+    if found is None:
+        return None, None
+    strings = _gpmf_strings(found)
+    return strings.get(b"DVNM"), strings.get(b"DVID")
 
 
 class GoproDetector:

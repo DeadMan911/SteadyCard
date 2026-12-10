@@ -274,3 +274,61 @@ def test_sony_sidecar_real_serial_is_kept(tmp_path: Path) -> None:
     result = probe_file(clip / "C0001.MP4")
     assert result.profile.device.model == "ILME-FX30"
     assert result.profile.device.serial == "0123456"
+
+
+def test_sony_embedded_klv_serial_when_sidecar_is_placeholder(tmp_path: Path) -> None:
+    """D41 (owner): Sony sidecars carry the 0xFFFFFFFF placeholder, but the
+    MP4's KLV camera metadata embeds «<model> <body serial>» — live-verified
+    on the owner's two a7s3 bodies (4500307 / 3786497)."""
+    clip = tmp_path / "CLIP"
+    clip.mkdir(parents=True)
+    klv = b"\x06\x0e+4\x04\x01\x01\x01\x04\x01\x01\x01\x02\x02\x00\x00\x81\x14\x00?ILCE-7SM3 4500307\x00"
+    (clip / "C0001.MP4").write_bytes(make_plain_mp4_bytes() + klv)
+    (clip / "C0001M01.XML").write_bytes(
+        b'<NonRealTimeMeta><Device manufacturer="Sony" modelName="ILCE-7SM3"'
+        b' serialNo="4294967295"/></NonRealTimeMeta>'
+    )
+    result = probe_file(clip / "C0001.MP4")
+    assert result.profile.device.vendor == "Sony"
+    assert result.profile.device.serial == "4500307"
+
+
+def test_sony_embedded_identity_without_sidecar(tmp_path: Path) -> None:
+    """D41: a Sony clip copied without its sidecar still identifies itself."""
+    clip = tmp_path / "CLIP"
+    clip.mkdir(parents=True)
+    (clip / "C0002.MP4").write_bytes(make_plain_mp4_bytes() + b"ILME-FX3 7654321\x00")
+    result = probe_file(clip / "C0002.MP4")
+    assert result.profile.device.vendor == "Sony"
+    assert result.profile.device.model == "ILME-FX3"
+    assert result.profile.device.serial == "7654321"
+
+
+def test_panasonic_umid_body_fingerprint(tmp_path: Path) -> None:
+    """D41: P2 XML has no serial; the GlobalClipID body segment (chars
+    32:48) is constant across clips/cards of one GH7 (live-verified)."""
+    from mediaingest.headers import _read_p2_identity
+
+    from .conftest import _box
+
+    xml = (
+        b'<?xml version="1.0"?><ClipMain><ClipContent>'
+        b"<GlobalClipID>060A2B340101010501010D2113000000BF5567430B0000044A4B0C6129C70035</GlobalClipID>"
+        b"<ClipMetadata><Device><Manufacturer>Panasonic</Manufacturer>"
+        b"<ModelName>DC-GH7</ModelName></Device></ClipMetadata>"
+        b"</ClipContent></ClipMain>"
+    )
+    path = tmp_path / "P1000001.MP4"
+    path.write_bytes(_box(b"meta", b"\x00" * 4 + _box(b"xml ", xml)))
+    vendor, model, serial = _read_p2_identity(path)
+    assert (vendor, model) == ("Panasonic", "DC-GH7")
+    assert serial == "UMIDBF5567430B000004"
+
+
+def test_gopro_dvid_body_serial(tmp_path: Path) -> None:
+    """D41: GoPro GPMF ``DVID`` entry is the body serial (spec structure)."""
+    path = tmp_path / "GH010001.MP4"
+    path.write_bytes(make_gopro_mov_bytes(device_name="HERO13 Black", device_id="C3456789012345"))
+    result = probe_file(path)
+    assert result.profile.device.vendor == "GoPro"
+    assert result.profile.device.serial == "C3456789012345"

@@ -666,3 +666,49 @@ def test_sha256_verify_honours_stop(dji_card, tmp_path: Path) -> None:
         should_stop=lambda: armed["on"],
     )
     assert summary.cancelled and summary.failed == []
+
+
+# ---- D41: same-model bodies separate, also across runs ----------------------
+
+
+def _one_body_card(tmp_path: Path, name: str, serial: str) -> Path:
+    card = tmp_path / name
+    media = card / "DCIM" / "100MEDIA"
+    media.mkdir(parents=True)
+    (media / "DJI_0001.MP4").write_bytes(make_dji_mp4_bytes(serial=serial))
+    return card
+
+
+def test_second_body_same_model_gets_next_folder_across_runs(tmp_path: Path) -> None:
+    """D41 (owner): two Pocket 4P bodies unloaded in separate runs into one
+    destination must not merge — body B takes cam2, body A keeps cam1."""
+    root = tmp_path / "root"
+    card_a = _one_body_card(tmp_path, "cardA", "ANHXP7B002CM9X2")
+    card_b = _one_body_card(tmp_path, "cardB", "ANHXP7B002CM9Y7")
+
+    execute_copy(build_plan(card_a, root))
+    assert (root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4").is_file()
+
+    plan_b = build_plan(card_b, root)
+    assert plan_b.folders == ["cam2 pocket4p dlog 4K"]
+    execute_copy(plan_b)
+    assert (root / "cam2 pocket4p dlog 4K" / "DJI_0001.MP4").is_file()
+
+    # body A again: still cam1 (ledgered serial reuses its number), no recopy
+    plan_a2 = build_plan(card_a, root)
+    entry = next(e for e in plan_a2.entries if e.source.name == "DJI_0001.MP4")
+    assert entry.folder == "cam1 pocket4p dlog 4K"
+    assert entry.action == "already-copied"
+    # body B again: still cam2
+    plan_b2 = build_plan(card_b, root)
+    entry_b = next(e for e in plan_b2.entries if e.source.name == "DJI_0001.MP4")
+    assert entry_b.folder == "cam2 pocket4p dlog 4K" and entry_b.action == "already-copied"
+
+
+def test_ledger_records_body_serial(tmp_path: Path) -> None:
+    """D41: copied records carry the body serial for cross-run numbering."""
+    root = tmp_path / "root"
+    card = _one_body_card(tmp_path, "cardA", "ANHXP7B002CM9X2")
+    execute_copy(build_plan(card, root))
+    ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
+    assert any(rec.get("serial") == "ANHXP7B002CM9X2" for rec in ledger["entries"].values())

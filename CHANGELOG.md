@@ -178,6 +178,18 @@ versions match GitHub releases (tags). Every release updates this file.
   source field and its Browse button glow, the destination Create/Browse
   buttons glow more visibly; a finished file flips to “Already copied”
   immediately, mid-run.
+- **RU:** две камеры одной модели теперь разделяются по папкам (D41,
+  владелец): серийник тела читается из самих файлов (Sony — KLV-метаданные
+  MP4, Panasonic — UMID-отпечаток, GoPro — DVID, DJI — как раньше), а
+  нумерация папок сквозная между запусками в одно назначение: первое тело —
+  `cam1 …`, второе тело той же модели — `cam2 …`, при повторных запусках
+  каждое тело остаётся в своей папке.
+- **EN:** two bodies of one model now separate into different folders
+  (D41, owner): the body serial is read from the files themselves (Sony —
+  MP4 KLV metadata, Panasonic — UMID fingerprint, GoPro — DVID, DJI as
+  before), and folder numbering persists across runs into one destination:
+  first body `cam1 …`, second body of the model `cam2 …`, each body keeping
+  its folder on later runs.
 
 ### M2 — GUI v0.1 (2026-12-10)
 
