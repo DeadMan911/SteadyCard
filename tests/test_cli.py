@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from mediaingest.cli import main
+from mediaingest.copyplan import LEDGER_NAME, REPORT_NAME
 
 from .conftest import make_dji_mp4_bytes, make_wav_bytes
 
@@ -44,8 +45,9 @@ def test_copy_to_root_and_rerun(card: Path, tmp_path: Path, capsys: pytest.Captu
     assert "Скопировано 3 файл(ов)" in out
     assert (root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4").is_file()
     assert (root / "rec3 unknown 32bit" / "REC_0001.WAV").is_file()
-    assert (root / "_mediaingest_ledger.json").is_file()
-    assert (root / "_mediaingest_report.txt").is_file()
+    assert (root / LEDGER_NAME).is_file()  # D37: hidden dotfiles
+    assert (root / REPORT_NAME).is_file()
+    assert not list(root.rglob("_mediaingest_*"))
 
     assert main(["copy", str(card), "--root", str(root), "--yes"]) == 0
     out2 = capsys.readouterr().out
@@ -61,7 +63,7 @@ def test_copy_verify_flag(card: Path, tmp_path: Path, capsys: pytest.CaptureFixt
     assert main(["copy", str(card), "--root", str(root), "--yes", "--verify"]) == 0
     out = capsys.readouterr().out
     assert "sha256" in out
-    ledger = json.loads((root / "_mediaingest_ledger.json").read_text(encoding="utf-8"))
+    ledger = json.loads((root / LEDGER_NAME).read_text(encoding="utf-8"))
     assert all(rec.get("verified") == "sha256" for rec in ledger["entries"].values())
 
 
@@ -71,7 +73,7 @@ def test_copy_without_root_is_plan_only(
     assert main(["copy", str(card)]) == 0
     out = capsys.readouterr().out
     assert "только план" in out
-    assert not any(tmp_path.rglob("_mediaingest_ledger.json"))
+    assert not list(tmp_path.rglob("*mediaingest_*"))  # plan-only writes no service files
 
 
 def test_scan_unknown_path_errors(capsys: pytest.CaptureFixture[str]) -> None:
@@ -96,6 +98,6 @@ def test_copy_date_filter_copies_video_skips_audio(
     assert "проверка размеров: OK" in out
     assert (root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4").is_file()
     assert not (root / "rec3 unknown 32bit").exists()
-    report = (root / "_mediaingest_report.txt").read_text(encoding="utf-8")
+    report = (root / REPORT_NAME).read_text(encoding="utf-8")
     assert "не скопировано по дате: 1" in report
     assert "Проверка размеров копий: OK 2, ошибок 0" in report

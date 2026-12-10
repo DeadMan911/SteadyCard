@@ -483,6 +483,15 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
   already-copied, повторное «Копировать» без диалога, геометрия
   `_fill_segment` (включая scroll) + перерисовка всех колонок,
   попиксельная проверка рендера.
+- D37 (скрытые служебные файлы, 2026-12-10): владелец заметил в папке
+  назначения видимые `_mediaingest_ledger.json` и `_mediaingest_report.txt`.
+  Файлы нужны: ledger — доказательство already-copied, report — кнопка
+  «Отчёт». Теперь это dotfiles `.mediaingest_ledger.json` /
+  `.mediaingest_report.txt` (Finder их не показывает). Совместимость:
+  план читает legacy-имя как fallback (скан остаётся сухим), а настоящее
+  копирование — включая GUI no-op путь «всё уже скопировано» — переименовывает
+  legacy-файлы в dot-имена через `migrate_legacy_service_files`, только
+  если dot-версии ещё нет; скопированные медиа не трогаются.
 
 Живые находки (карта Panasonic GH7 `/Volumes/LUMIX`, read-only, 2026-12-10):
 

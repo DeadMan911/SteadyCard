@@ -39,16 +39,26 @@ from .naming import (
 
 __all__ = [
     "LEDGER_NAME",
+    "LEGACY_LEDGER_NAME",
+    "LEGACY_REPORT_NAME",
     "REPORT_NAME",
     "CopyPlan",
     "PlanEntry",
     "build_plan",
     "check_free_space",
     "execute_copy",
+    "migrate_legacy_service_files",
 ]
 
-LEDGER_NAME: str = "_mediaingest_ledger.json"
-REPORT_NAME: str = "_mediaingest_report.txt"
+# D37 (owner): service files are dotfiles — Finder hides them, they still
+# sit next to the copies.  The ledger is load-bearing (already-copied
+# detection); the report backs the «Отчёт» button.  Pre-D37 destinations
+# carry the underscore names: read as fallback and renamed on the next
+# real copy run (migration never touches the copied media).
+LEDGER_NAME: str = ".mediaingest_ledger.json"
+REPORT_NAME: str = ".mediaingest_report.txt"
+LEGACY_LEDGER_NAME: str = "_mediaingest_ledger.json"
+LEGACY_REPORT_NAME: str = "_mediaingest_report.txt"
 _LEDGER_VERSION: int = 1
 
 # Media suffixes live in headers (single source: .osv/.lrf/.braw included).
@@ -462,6 +472,7 @@ def execute_copy(
         if not fits:
             raise CopyError(f"не хватает места: нужно {needed} байт, свободно {free}")
         root.mkdir(parents=True, exist_ok=True)
+    migrate_legacy_service_files(root)  # D37: hide pre-D37 service files
     ledger = _load_ledger(root)
     summary = CopySummary()
     grand_total = sum(e.size for e in todo)
@@ -616,10 +627,38 @@ def _free_name(dest_dir: Path, name: str, seen: dict[Path, set[str]]) -> str:
 # ---- ledger -----------------------------------------------------------------
 
 
+def migrate_legacy_service_files(root: Path) -> None:
+    """Rename pre-D37 visible service files to their dotfile names.
+
+    Runs inside ``execute_copy`` and on the GUI copy-noop path (D36: a
+    fully copied destination never reaches ``execute_copy``) — never in
+    ``build_plan``, which stays dry and merely READS the legacy ledger
+    as fallback.  A legacy
+    file is renamed only when the dotfile does not exist yet, so nothing
+    is ever overwritten; the copied media themselves are untouched.
+    """
+    if not root.is_dir():
+        return
+    renamed = False
+    for legacy_name, name in (
+        (LEGACY_LEDGER_NAME, LEDGER_NAME),
+        (LEGACY_REPORT_NAME, REPORT_NAME),
+    ):
+        legacy = root / legacy_name
+        if legacy.is_file() and not (root / name).exists():
+            with contextlib.suppress(OSError):
+                os.replace(legacy, root / name)
+                renamed = True
+    if renamed:
+        _fsync_dir(root)
+
+
 def _load_ledger(root: Path | None) -> dict[str, dict[str, object]]:
     if root is None:
         return {}
     path = root / LEDGER_NAME
+    if not path.is_file():
+        path = root / LEGACY_LEDGER_NAME  # D37: pre-D37 destination fallback
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):

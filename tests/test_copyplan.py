@@ -533,3 +533,46 @@ def test_copy_fsyncs_before_commit(dji_card, tmp_path: Path, monkeypatch: pytest
     monkeypatch.setattr(os, "fsync", lambda fd: calls.append(fd))
     execute_copy(build_plan(card, root))
     assert calls
+
+
+# ---- D37: hidden service files + legacy migration ---------------------------
+
+
+def test_service_files_are_hidden_dotfiles(dji_card, tmp_path: Path) -> None:
+    """D37 (owner): ledger/report live as dotfiles in the destination root;
+    no visible underscore-named service files are created."""
+    assert copyplan.LEDGER_NAME == ".mediaingest_ledger.json"
+    assert copyplan.REPORT_NAME == ".mediaingest_report.txt"
+    card = dji_card()
+    root = tmp_path / "root"
+    execute_copy(build_plan(card, root))
+    assert (root / copyplan.LEDGER_NAME).is_file()
+    assert (root / copyplan.REPORT_NAME).is_file()
+    assert not list(root.rglob("_mediaingest_*"))
+
+
+def test_legacy_service_files_are_read_then_migrated(dji_card, tmp_path: Path) -> None:
+    """D37: a pre-D37 destination keeps working — the visible ledger is
+    honored by the (dry) plan, and the next real copy renames it (and the
+    report) to the dotfile names without touching the copied media."""
+    card = dji_card()
+    root = tmp_path / "root"
+    execute_copy(build_plan(card, root))
+    os.replace(root / copyplan.LEDGER_NAME, root / copyplan.LEGACY_LEDGER_NAME)
+    os.replace(root / copyplan.REPORT_NAME, root / copyplan.LEGACY_REPORT_NAME)
+    dest = root / "cam2 pocket4p dlog 4K" / "DJI_0001.MP4"
+    original = dest.read_bytes()
+    dest.unlink()  # one file needs a real re-copy → execute_copy runs
+
+    plan = build_plan(card, root)  # dry: legacy ledger read, nothing renamed
+    assert (root / copyplan.LEGACY_LEDGER_NAME).is_file()
+    assert not (root / copyplan.LEDGER_NAME).exists()
+    others = [e for e in plan.entries if e.source.name != "DJI_0001.MP4"]
+    assert others and all(e.action == "already-copied" for e in others)
+
+    execute_copy(plan)
+    assert dest.read_bytes() == original  # media intact
+    assert not (root / copyplan.LEGACY_LEDGER_NAME).exists()  # migrated away
+    assert not (root / copyplan.LEGACY_REPORT_NAME).exists()
+    ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
+    assert len(ledger["entries"]) == 3  # migrated record + re-copied file

@@ -19,7 +19,14 @@ from mediaingest.app.window import (
     _RowProgressDelegate,
     default_root_name,
 )
-from mediaingest.copyplan import build_plan, execute_copy
+from mediaingest.copyplan import (
+    LEDGER_NAME,
+    LEGACY_LEDGER_NAME,
+    LEGACY_REPORT_NAME,
+    REPORT_NAME,
+    build_plan,
+    execute_copy,
+)
 
 from .conftest import make_dji_mp4_bytes, make_wav_bytes
 
@@ -231,8 +238,8 @@ def test_copy_flow_end_to_end(qapp, card: Path, tmp_path: Path, store) -> None: 
     _pump_worker(qapp, worker)
     dest = root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4"
     assert dest.is_file()
-    assert (root / "_mediaingest_ledger.json").is_file()
-    assert (root / "_mediaingest_report.txt").is_file()
+    assert (root / LEDGER_NAME).is_file()  # D37: hidden dotfiles
+    assert (root / REPORT_NAME).is_file()
     # after copy the table shows the honest already-copied state (D36: RU words)
     statuses = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
     assert sum(1 for s in statuses if s.startswith("Уже скопировано")) == 3
@@ -483,11 +490,18 @@ def test_copy_when_all_already_copied_skips_confirm(qapp, card: Path, tmp_path: 
     window._on_copy()
     _pump_worker(qapp, window._worker)
     assert len(confirm_calls) == 1  # first copy: confirmed as before (D23)
+    # simulate a pre-D37 destination: visible service-file names
+    (root / LEDGER_NAME).replace(root / LEGACY_LEDGER_NAME)
+    (root / REPORT_NAME).replace(root / LEGACY_REPORT_NAME)
 
     confirm_calls.clear()
     window._on_copy()
     _pump_worker(qapp, window._worker)
     assert confirm_calls == []  # D36: nothing to do → no dialog at all
+    # D37: even the no-op copy hides legacy service files (dotfile names)
+    assert (root / LEDGER_NAME).is_file() and (root / REPORT_NAME).is_file()
+    assert not (root / LEGACY_LEDGER_NAME).exists()
+    assert not (root / LEGACY_REPORT_NAME).exists()
     assert "Уже скопировано" in window._status.text()
     assert "копировать нечего" in window._status.text()
     window.close()

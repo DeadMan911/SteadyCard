@@ -48,7 +48,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..copyplan import MEDIA_SUFFIXES, CopyPlan, CopySummary, PlanEntry, build_plan, execute_copy
+from ..copyplan import (
+    LEGACY_REPORT_NAME,
+    MEDIA_SUFFIXES,
+    REPORT_NAME,
+    CopyPlan,
+    CopySummary,
+    PlanEntry,
+    build_plan,
+    execute_copy,
+    migrate_legacy_service_files,
+)
 from ..families import FAMILIES, FamilyStatus
 from ..headers import default_families
 from . import i18n
@@ -287,6 +297,9 @@ class WorkerThread(QThread):
                 # D36 (owner): everything is already in the destination (or
                 # skipped) — no confirmation dialog for a no-op copy; the
                 # GUI reports the plan status instead.
+                # D37: still tidy our own service files (legacy visible
+                # names → dotfiles) — this path never reaches execute_copy.
+                migrate_legacy_service_files(self._root)
                 self.done_ok.emit(plan)
                 return
             self.stage.emit(i18n.t("Копирование…"))
@@ -1216,7 +1229,11 @@ class MainWindow(QMainWindow):
         if self._root is None:
             self._status.setText(i18n.t("Отчёт не найден — сначала скопируйте файлы"))
             return
-        report = self._root / "_mediaingest_report.txt"
+        report = self._root / REPORT_NAME
+        if not report.is_file():
+            legacy = self._root / LEGACY_REPORT_NAME  # D37: pre-D37 report
+            if legacy.is_file():
+                report = legacy
         if not report.is_file():
             self._status.setText(i18n.t("Отчёт не найден — сначала скопируйте файлы"))
             return

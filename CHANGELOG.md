@@ -134,6 +134,15 @@ versions match GitHub releases (tags). Every release updates this file.
   nothing to copy, no confirmation dialog appears — the status plainly
   says so; table actions are localized; the current file's row fills
   continuously across the whole row and updates without resizing.
+- **RU:** служебные файлы в папке назначения скрыты (D37, по вопросу
+  владельца): журнал и отчёт теперь dotfiles (`.mediaingest_…`) и не
+  видны в Finder; старые видимые имена читаются для совместимости и при
+  следующем копировании переименовываются сами, уже скопированные файлы
+  не трогаются.
+- **EN:** service files in the destination are hidden (D37, owner): the
+  ledger and report are now dotfiles (`.mediaingest_…`), invisible in
+  Finder; legacy visible names are still read for compatibility and are
+  renamed automatically on the next copy run — copied media untouched.
 
 ### M2 — GUI v0.1 (2026-12-10)
 
