@@ -27,8 +27,15 @@ _en: dict[str, str] = {
     ),
     "Производители камер": "Camera manufacturers",
     "Никогда не предлагать": "Never offer",
-    "Распознать": "Recognize",
     "Пропустить": "Skip",
+    "Подтвердить копирование": "Confirm copying",
+    "Скопировать с карты": "Copy from card",
+    "в корень": "to root",
+    "Копирование отменено": "Copying cancelled",
+    "План для карты": "Plan for card",
+    "План не построен": "No plan built yet",
+    "К плану": "In plan",
+    "На карте": "On card",
     "Вам нравится SteadyCard?": "Enjoying SteadyCard?",
     "Если он экономит вам время на каждой съёмке — вы можете поддержать разработку.\n"
     "Донаты помогают SteadyCard оставаться бесплатным и независимым.": (
@@ -58,13 +65,6 @@ _en: dict[str, str] = {
     "Создать…": "Create…",
     "Выбрать…": "Choose…",
     "Корень сессии заблокирован до перезапуска": "Session root is locked until restart",
-    "Мастер «Копировать»": "Copy master switch",
-    "Мастер «Копировать» выключен: план работает, копирование нет": (
-        "Copy master is off: planning works, copying does not"
-    ),
-    "Мастер «Копировать» включён: кнопка «Копировать» активна": (
-        "Copy master is on: the Copy button is enabled"
-    ),
     "Прокси (камеры)": "Proxies (camera)",
     "Переносить Proxy": "Transfer proxies",
     "Проверять sha256 копий": "Verify copies with sha256",
@@ -89,7 +89,6 @@ _en: dict[str, str] = {
     "Копирование…": "Copying…",
     "Копирование остановлено между файлами": "Copy stopped between files",
     "Корень не выбран — сначала выберите корень съёмки": ("Root not chosen — pick the shoot root first"),
-    "Мастер «Копировать» выключен — включите его в опциях": ("Copy master is off — enable it in the options"),
     "Имя новой папки корня:": "New root folder name:",
     "Создать корень съёмки": "Create shoot root",
     "Не удалось создать корень": "Could not create the root",

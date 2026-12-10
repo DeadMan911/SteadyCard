@@ -1,9 +1,10 @@
-"""Persisted GUI settings (QSettings): session root, language, copy master.
+"""Persisted GUI settings (QSettings): session root, language, options.
 
-Safety defaults mirror resolve-color-setup: the copy master switch is OFF
-by default (the tool must never copy unless the operator explicitly
-enables it), and the language defaults to ``system`` (follow the macOS UI
-language; unknown locale → English).
+Safety (D23, committee): there is no persistent copy master switch — a
+remembered «enabled» silently stops protecting. Instead, every copy run
+starts with a one-time confirmation (card, root, file count, volume), the
+same shape as the CLI ``y/N`` prompt. The language defaults to ``system``
+(follow the macOS UI language; unknown locale → English).
 """
 
 from __future__ import annotations
@@ -25,7 +26,6 @@ def make_settings() -> QSettings:
 @dataclass
 class GuiSettings:
     language: str = "system"
-    copy_enabled: bool = False  # master switch for real copies (plan-only by default)
     root_path: str = ""
     copy_proxy: bool = False  # owner decision 2026-12-10: proxies stay unless enabled
     proxy_resolve: bool = False  # Resolve Studio layout (needs copy_proxy)
@@ -40,7 +40,6 @@ class GuiSettings:
         store = store or make_settings()
         return cls(
             language=str(store.value("options/language", "system") or "system"),
-            copy_enabled=bool(store.value("options/copy_enabled", False, type=bool)),
             root_path=str(store.value("options/root_path", "") or ""),
             copy_proxy=bool(store.value("options/copy_proxy", False, type=bool)),
             proxy_resolve=bool(store.value("options/proxy_resolve", False, type=bool)),
@@ -54,7 +53,6 @@ class GuiSettings:
         store = store or make_settings()
         store.setValue("options/language", self.language)
         store.setValue("options/language_user_set", True)
-        store.setValue("options/copy_enabled", self.copy_enabled)
         store.setValue("options/root_path", self.root_path)
         store.setValue("options/copy_proxy", self.copy_proxy)
         store.setValue("options/proxy_resolve", self.proxy_resolve)

@@ -106,6 +106,7 @@ class CardDialog(QDialog):
         super().__init__(parent)
         self._mount = mount
         self._reasons = reasons
+        self._summary: tuple[int, int, bool] | None = None
         self.setObjectName("cardDialog")
         self.setWindowTitle(t("SteadyCard — карта"))
         # Non-modal: the operator may switch language / enable the copy
@@ -153,22 +154,31 @@ class CardDialog(QDialog):
         self.setWindowTitle(t("SteadyCard — карта"))
         self._title.setText(f"{t('Карта')} «{Path(self._mount).name}»")
         self._why.setText(t_reason("; ".join(self._reasons)))
-        self._plan_btn.setText(t("Распознать"))
+        self._plan_btn.setText(t("Сканировать"))
         self._copy_btn.setText(t("Копировать"))
         self._skip_btn.setText(t("Пропустить"))
         self._never_btn.setText(t("Никогда не предлагать"))
         self._hint.setText(
-            "" if self._copy_btn.isEnabled() else t("Мастер «Копировать» выключен — включите его в опциях")
+            "" if self._copy_btn.isEnabled() else t("Корень не выбран — сначала выберите корень съёмки")
         )
+        if self._summary is not None:
+            files, total, planned = self._summary
+            self.set_summary(files, total, planned=planned)
 
-    def set_summary(self, files: int, bytes_total: int) -> None:
+    def set_summary(self, files: int, bytes_total: int, *, planned: bool = False) -> None:
+        """Raw on-card counts (planned=False) vs plan numbers (planned=True) —
+        the same label must never mean two different things (committee D23)."""
         from .i18n import format_size
 
-        self._info.setText(f"{files} {files_word(files)} · {format_size(bytes_total)}")
+        self._summary = (files, bytes_total, planned)
+        prefix = f"{t('К плану')}:" if planned else f"{t('На карте')} «{Path(self._mount).name}»:"
+        self._info.setText(f"{prefix} {files} {files_word(files)} · {format_size(bytes_total)}")
 
     def set_copy_enabled(self, enabled: bool) -> None:
+        """Enabled only when a session root is chosen (D23: no master switch;
+        the per-copy confirmation is the gate)."""
         self._copy_btn.setEnabled(enabled)
-        self._hint.setText("" if enabled else t("Мастер «Копировать» выключен — включите его в опциях"))
+        self._hint.setText("" if enabled else t("Корень не выбран — сначала выберите корень съёмки"))
 
     @property
     def mount(self) -> str:

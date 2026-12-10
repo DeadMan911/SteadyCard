@@ -48,11 +48,9 @@ def _store(tmp_path: Path) -> QSettings:
 def test_settings_defaults_are_safe(tmp_path: Path) -> None:
     loaded = GuiSettings.load(_store(tmp_path))
     assert loaded.language == "system"
-    assert loaded.copy_enabled is False
-    GuiSettings(language="en", copy_enabled=True, root_path="/tmp/shoot").save(_store(tmp_path))
+    GuiSettings(language="en", root_path="/tmp/shoot").save(_store(tmp_path))
     again = GuiSettings.load(_store(tmp_path))
     assert again.language == "en"
-    assert again.copy_enabled is True
     assert again.root_path == "/tmp/shoot"
 
 

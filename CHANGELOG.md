@@ -19,6 +19,12 @@ versions match GitHub releases (tags). Every release updates this file.
 - **EN:** app display name is now **SteadyCard** (D22: all user-visible surfaces;
   internal package `mediaingest` and ledger filenames unchanged); app icon
   (card → arrow → folder, SVG master, `.icns`); donation prompt on close (D21).
+- **RU:** мастер «Копировать» убран (D23, комитет): перед каждым копированием —
+  разовое подтверждение с картой, корнем, числом файлов и объёмом; диалог карты —
+  кнопка «Сканировать», сводка без устаревших чисел, таблица подписана своей картой.
+- **EN:** copy master switch removed (D23, committee): every copy run now starts
+  with a one-time confirmation (card, root, file count, volume); card dialog —
+  “Scan” button, no stale summary numbers, plan table captioned with its card.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

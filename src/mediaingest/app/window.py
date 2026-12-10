@@ -1,8 +1,8 @@
 """SteadyCard main window (M2): one page in the Paseo visual language.
 
 Layout per ``docs/ARCHITECTURE.md`` §7: left options card (session root with
-«Создать…»/«Выбрать…» and the locked state, copy master switch off by
-default, detect families, optional audio date filter, language), right plan
+«Создать…»/«Выбрать…» and the locked state, detect families, optional
+audio date filter, language), right plan
 table (файл · устройство · папка · действие/причина), bottom status bar and
 the «Сканировать» / «Копировать» / «Отчёт» buttons.  Probing and copying run
 in a background :class:`WorkerThread`; copying can be cancelled between
@@ -12,6 +12,7 @@ an app restart (safety contract, ARCHITECTURE §1.4).
 
 from __future__ import annotations
 
+import threading
 from datetime import date
 from pathlib import Path
 
@@ -75,9 +76,6 @@ UI_STRINGS: tuple[str, ...] = (
     "Создать…",
     "Выбрать…",
     "Корень сессии заблокирован до перезапуска",
-    "Мастер «Копировать»",
-    "Мастер «Копировать» выключен: план работает, копирование нет",
-    "Мастер «Копировать» включён: кнопка «Копировать» активна",
     "Прокси (камеры)",
     "Переносить Proxy",
     "Проверять sha256 копий",
@@ -91,8 +89,15 @@ UI_STRINGS: tuple[str, ...] = (
     "Копировать",
     "Отчёт",
     "Отмена",
-    "Распознать",
     "Пропустить",
+    "Подтвердить копирование",
+    "Скопировать с карты",
+    "в корень",
+    "Копирование отменено",
+    "План для карты",
+    "План не построен",
+    "К плану",
+    "На карте",
     "Вам нравится SteadyCard?",
     "Отблагодарить 💛",
     "Я уже поддержал — больше не показывать",
@@ -102,7 +107,6 @@ UI_STRINGS: tuple[str, ...] = (
     "Копирование…",
     "Копирование остановлено между файлами",
     "Корень не выбран — сначала выберите корень съёмки",
-    "Мастер «Копировать» выключен — включите его в опциях",
     "Имя новой папки корня:",
     "Создать корень съёмки",
     "Не удалось создать корень",
@@ -126,6 +130,7 @@ class WorkerThread(QThread):
 
     progressed = Signal(int, int, str)  # done, total, current file name
     stage = Signal(str)
+    confirm_requested = Signal(str, str, int, int)  # card name, root, files, bytes (D23)
     done_ok = Signal(object)  # CopyPlan (scan) | CopySummary (copy)
     done_fail = Signal(str)
 
@@ -146,9 +151,16 @@ class WorkerThread(QThread):
         self._proxy_mode = proxy_mode
         self._verify = verify
         self._stop = False
+        self._confirm_event = threading.Event()
+        self._confirm_ok = False
 
     def cancel(self) -> None:
         self._stop = True
+
+    def answer_confirm(self, ok: bool) -> None:
+        """Resolve the pre-copy confirmation (D23; called from the GUI thread)."""
+        self._confirm_ok = ok
+        self._confirm_event.set()
 
     def run(self) -> None:
         try:
@@ -166,6 +178,17 @@ class WorkerThread(QThread):
             self.stage.emit(i18n.t("Копирование…"))
             todo = plan.copy_entries()
             total = len(todo)
+            # D23: one-time confirmation before any bytes move (replaces the
+            # persistent copy master switch); GUI thread answers via signal.
+            self.confirm_requested.emit(
+                Path(self._card).name, str(self._root), total, sum(e.size for e in todo)
+            )
+            while not self._confirm_event.wait(0.05):
+                if self._stop:
+                    break
+            if self._stop or not self._confirm_ok:
+                self.done_fail.emit(i18n.t("Копирование отменено"))
+                return
 
             def progress(entry: PlanEntry) -> None:
                 self.progressed.emit(todo.index(entry) + 1, total, entry.source.name)
@@ -223,6 +246,7 @@ class MainWindow(QMainWindow):
         self._worker: WorkerThread | None = None
         self._watcher: WatcherThread | None = None
         self._dialog: CardDialog | None = None
+        self._summary_dialog: CardDialog | None = None  # awaiting plan numbers (D23 race fix)
         self._queue: list[str] = []
         self._donate_asked = False
         i18n.set_language(self._settings.language)
@@ -256,7 +280,15 @@ class MainWindow(QMainWindow):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(self._build_options_card())
         layout.addWidget(scroll, 0)
-        layout.addWidget(self._build_table(), 1)
+        right = QWidget(central)
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(6)
+        self._plan_caption = QLabel(i18n.t("План не построен"), right)
+        self._plan_caption.setObjectName("meta")
+        right_layout.addWidget(self._plan_caption)
+        right_layout.addWidget(self._build_table(), 1)
+        layout.addWidget(right, 1)
         layout.addWidget(self._build_actions_column(), 0)
 
     def _build_options_card(self) -> QFrame:
@@ -281,15 +313,6 @@ class MainWindow(QMainWindow):
         self._create_root_btn.clicked.connect(self._on_create_root)
         self._choose_root_btn.clicked.connect(self._on_choose_root)
         body.addLayout(_row(self._create_root_btn, self._choose_root_btn, stretch_last=False))
-
-        self._master_copy = QCheckBox(i18n.t("Мастер «Копировать»"), card)
-        self._master_copy.setChecked(self._settings.copy_enabled)
-        self._master_copy.toggled.connect(self._on_master_toggled)
-        body.addWidget(self._master_copy)
-        self._master_hint = QLabel("", card)
-        self._master_hint.setObjectName("meta")
-        self._master_hint.setWordWrap(True)
-        body.addWidget(self._master_hint)
 
         proxy_caption = QLabel(i18n.t("Прокси (камеры)"), card)
         proxy_caption.setObjectName("cardTitle")
@@ -459,6 +482,8 @@ class MainWindow(QMainWindow):
         self._choose_root_btn.setEnabled(not lock)
         self._settings.root_path = str(root)
         self._save_settings()
+        if self._dialog is not None:
+            self._dialog.set_copy_enabled(True)
 
     def _on_pick_card(self) -> None:
         chosen = QFileDialog.getExistingDirectory(self, i18n.t("Выбрать…"))
@@ -536,7 +561,7 @@ class MainWindow(QMainWindow):
         from .watcher_gui import CardDialog
 
         dialog = CardDialog(mount, verdict, reasons, parent=self)
-        dialog.set_copy_enabled(self._settings.copy_enabled and self._root is not None)
+        dialog.set_copy_enabled(self._root is not None)
         dialog.plan_requested.connect(lambda: self._on_dialog_plan(dialog))
         dialog.copy_requested.connect(lambda: self._on_dialog_copy(dialog))
         dialog.skip_requested.connect(lambda: self._close_dialog_next())
@@ -560,19 +585,13 @@ class MainWindow(QMainWindow):
         dialog.set_summary(files, total)
 
     def _on_dialog_plan(self, dialog) -> None:  # noqa: ANN001
+        # D23 race fix: the worker is async — numbers arrive via
+        # _on_worker_ok into the still-open dialog, never read synchronously.
         self._card_edit.setText(dialog.mount)
+        self._summary_dialog = dialog
         self._on_scan()
-        plan = self._plan
-        if plan is not None:
-            dialog.set_summary(
-                len(plan.entries),
-                sum(e.size for e in plan.copy_entries()),
-            )
 
     def _on_dialog_copy(self, dialog) -> None:  # noqa: ANN001
-        if not self._settings.copy_enabled:
-            dialog.set_copy_enabled(False)
-            return
         if self._root is None:
             self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
             return
@@ -593,19 +612,10 @@ class MainWindow(QMainWindow):
         if self._dialog is not None:
             self._dialog.accept()
             self._dialog = None
+            self._summary_dialog = None
         if self._queue:
             mount = self._queue.pop(0)
             self._show_card_dialog(mount, "card", [])
-
-    def _on_master_toggled(self, checked: bool) -> None:
-        self._settings.copy_enabled = checked
-        self._save_settings()
-        self._master_hint.setText(
-            i18n.t("Мастер «Копировать» включён: кнопка «Копировать» активна")
-            if checked
-            else i18n.t("Мастер «Копировать» выключен: план работает, копирование нет")
-        )
-        self._copy_btn.setEnabled(self._settings.copy_enabled)
 
     def _on_language_changed(self) -> None:
         mode = self._language_combo.currentData() or "system"
@@ -645,9 +655,6 @@ class MainWindow(QMainWindow):
         if self._root is None:
             self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
             return
-        if not self._settings.copy_enabled:
-            self._status.setText(i18n.t("Мастер «Копировать» выключен — включите его в опциях"))
-            return
         card = self._current_card()
         if card is None:
             self._status.setText(i18n.t("Корень не выбран — сначала выберите корень съёмки"))
@@ -656,6 +663,9 @@ class MainWindow(QMainWindow):
 
     def _start_worker(self, card: Path, root: Path | None) -> None:
         self._set_busy(True)
+        # D23: never show a previous card's plan while a new one loads.
+        self._table.setRowCount(0)
+        self._plan_caption.setText(i18n.t("План не построен"))
         self._worker = WorkerThread(
             card,
             root,
@@ -666,10 +676,30 @@ class MainWindow(QMainWindow):
         )
         self._worker.stage.connect(self._status.setText)
         self._worker.progressed.connect(self._on_progress)
+        self._worker.confirm_requested.connect(self._on_confirm_requested)
         self._worker.done_ok.connect(self._on_worker_ok)
         self._worker.done_fail.connect(self._on_worker_fail)
         self._worker.finished.connect(lambda: self._set_busy(False))
         self._worker.start()
+
+    def _on_confirm_requested(self, card_name: str, root_str: str, files: int, total: int) -> None:
+        if self._worker is not None:
+            self._worker.answer_confirm(self._ask_confirm_copy(card_name, root_str, files, total))
+
+    def _ask_confirm_copy(self, card_name: str, root_str: str, files: int, total: int) -> bool:
+        """D23 pre-copy confirmation (thin wrapper; tests patch this method)."""
+        body = (
+            f"{i18n.t('Скопировать с карты')} «{card_name}» {i18n.t('в корень')} «{root_str}»:\n"
+            f"{files} {i18n.files_word(files)} · {i18n.format_size(total)}"
+        )
+        answer = QMessageBox.question(
+            self,
+            i18n.t("Подтвердить копирование"),
+            body,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def _on_progress(self, done: int, total: int, name: str) -> None:
         self._status.setText(f"{done}/{total} {i18n.files_word(total)} · {name}")
@@ -678,6 +708,14 @@ class MainWindow(QMainWindow):
         if isinstance(result, CopyPlan):
             self._plan = result
             self._fill_table(result)
+            dialog = self._summary_dialog
+            self._summary_dialog = None
+            if dialog is not None and dialog is self._dialog and result.card == Path(dialog.mount):
+                dialog.set_summary(
+                    len(result.copy_entries()),
+                    sum(e.size for e in result.copy_entries()),
+                    planned=True,
+                )
             if not result.entries:
                 self._status.setText(i18n.t("Файлы не найдены"))
                 return
@@ -719,11 +757,12 @@ class MainWindow(QMainWindow):
         self._fill_table(plan)
 
     def _on_worker_fail(self, message: str) -> None:
+        self._summary_dialog = None
         self._status.setText(message)
 
     def _set_busy(self, busy: bool) -> None:
         self._scan_btn.setEnabled(not busy)
-        self._copy_btn.setEnabled(not busy and self._settings.copy_enabled)
+        self._copy_btn.setEnabled(not busy)
         self._cancel_btn.setVisible(busy)
         self._report_btn.setEnabled(not busy)
 
@@ -751,6 +790,7 @@ class MainWindow(QMainWindow):
         return out
 
     def _fill_table(self, plan: CopyPlan) -> None:
+        self._plan_caption.setText(f"{i18n.t('План для карты')}: {plan.card}")
         self._table.setRowCount(len(plan.entries))
         self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
         for row, entry in enumerate(plan.entries):
@@ -785,17 +825,16 @@ class MainWindow(QMainWindow):
         self._create_root_btn.setText(i18n.t("Создать…"))
         self._choose_root_btn.setText(i18n.t("Выбрать…"))
         self._card_pick.setText(i18n.t("Выбрать…"))
-        self._master_copy.setText(i18n.t("Мастер «Копировать»"))
         self._copy_proxy.setText(i18n.t("Переносить Proxy"))
         self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve Studio"))
         self._verify_hashes.setText(i18n.t("Проверять sha256 копий"))
         self._update_proxy_hint()
         self._root_locked_label.setText(i18n.t("Корень сессии заблокирован до перезапуска"))
         self._root_label.setText(str(self._root) if self._root else i18n.t("Корень не выбран"))
-        self._master_hint.setText(
-            i18n.t("Мастер «Копировать» включён: кнопка «Копировать» активна")
-            if self._master_copy.isChecked()
-            else i18n.t("Мастер «Копировать» выключен: план работает, копирование нет")
+        self._plan_caption.setText(
+            f"{i18n.t('План для карты')}: {self._plan.card}"
+            if self._plan is not None
+            else i18n.t("План не построен")
         )
         self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
         self._status.setText(i18n.t("Готово"))

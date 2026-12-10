@@ -17,6 +17,17 @@ from mediaingest.app.window import TABLE_HEADERS, UI_STRINGS, MainWindow, defaul
 from .conftest import make_dji_mp4_bytes, make_wav_bytes
 
 
+def _pump_worker(qapp, worker, timeout_ms: int = 30000) -> None:  # noqa: ANN001
+    """Wait for a worker while spinning the GUI loop (confirm signal needs it)."""
+    import time
+
+    deadline = time.monotonic() + timeout_ms / 1000
+    while worker.isRunning() and time.monotonic() < deadline:
+        qapp.processEvents()
+        worker.wait(25)
+    qapp.processEvents()
+
+
 @pytest.fixture
 def store(tmp_path: Path):
     return QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
@@ -46,7 +57,8 @@ def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # no
     window = MainWindow(GuiSettings(), store=store)
     assert "SteadyCard" in window.windowTitle()
     assert window._table.columnCount() == 4
-    assert not window._master_copy.isChecked()  # copy master off by default
+    assert window._copy_btn.isEnabled()  # D23: no master switch; confirm gates copying
+    assert not hasattr(window, "_master_copy")
     assert not window._verify_hashes.isChecked()  # sha256 verify off by default (M4)
     window._verify_hashes.setChecked(True)
     assert window._settings.verify_hashes is True  # toggle persists to settings
@@ -84,13 +96,17 @@ def test_scan_fills_plan_table(qapp, card: Path, tmp_path: Path, store) -> None:
     window.close()
 
 
-def test_copy_requires_master_switch(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+def test_copy_declined_at_confirm(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """D23: declining the pre-copy confirmation copies nothing."""
     root = tmp_path / "shoot"
     root.mkdir()
     window = MainWindow(GuiSettings(language="ru"), store=store, root_dir=str(root))
+    window._ask_confirm_copy = lambda *a: False  # noqa: ARG005 - patched dialog answer
     window._card_edit.setText(str(card))
     window._on_copy()
-    assert "Мастер" in window._status.text()
+    assert window._worker is not None
+    _pump_worker(qapp, window._worker)
+    assert "отменено" in window._status.text()
     assert not (root / "cam1 pocket4p dlog 4K").exists()
     window.close()
 
@@ -98,14 +114,14 @@ def test_copy_requires_master_switch(qapp, card: Path, tmp_path: Path, store) ->
 def test_copy_flow_end_to_end(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
     root = tmp_path / "shoot"
     root.mkdir()
-    settings = GuiSettings(copy_enabled=True)
+    settings = GuiSettings()
     window = MainWindow(settings, store=store, root_dir=str(root))
+    window._ask_confirm_copy = lambda *a: True  # noqa: ARG005 - patched dialog answer
     window._card_edit.setText(str(card))
     window._on_copy()
     worker = window._worker
     assert worker is not None
-    worker.wait(30000)
-    qapp.processEvents()
+    _pump_worker(qapp, worker)
     dest = root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4"
     assert dest.is_file()
     assert (root / "_mediaingest_ledger.json").is_file()
@@ -139,7 +155,7 @@ def themed_app(qapp):  # noqa: ANN001
 
 
 def test_watcher_dialog_queue_flow(qapp, tmp_path: Path, store) -> None:  # noqa: ANN001
-    """M3: offered cards form a dialog queue; master switch gates copy; never works."""
+    """M3: offered cards form a dialog queue; no root → copy gated; never works."""
     card_a = tmp_path / "CARD_A"
     card_b = tmp_path / "CARD_B"
     for card in (card_a, card_b):
@@ -153,7 +169,7 @@ def test_watcher_dialog_queue_flow(qapp, tmp_path: Path, store) -> None:  # noqa
     assert window._dialog is not None
     assert Path(window._dialog.mount).name == "CARD_A"
     assert window._queue == [str(card_b)]
-    assert not window._dialog._copy_btn.isEnabled()  # copy master off → gated
+    assert not window._dialog._copy_btn.isEnabled()  # no root chosen → gated (D23)
 
     window._close_dialog_next()  # skip A → B shows next
     assert window._dialog is not None and Path(window._dialog.mount).name == "CARD_B"
@@ -176,18 +192,40 @@ def test_watcher_dialog_copy_runs_copy(qapp, tmp_path: Path, store) -> None:  # 
     root = tmp_path / "shoot"
     root.mkdir()
 
-    settings = GuiSettings(language="ru", copy_enabled=True, watch_enabled=False)
+    settings = GuiSettings(language="ru", watch_enabled=False)
     window = MainWindow(settings, store=store, root_dir=str(root))
+    window._ask_confirm_copy = lambda *a: True  # noqa: ARG005 - patched dialog answer
     window._on_volume_offered(str(card), "card", ["тест"])
     assert window._dialog is not None
     assert window._dialog._copy_btn.isEnabled()
     window._dialog.copy_requested.emit()
     worker = window._worker
     assert worker is not None
-    worker.wait(30000)
-    qapp.processEvents()
+    _pump_worker(qapp, worker)
     assert (root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4").is_file()
     assert window._dialog is None
+    window.close()
+    i18n.set_language("system")
+
+
+def test_dialog_scan_updates_summary_and_caption(qapp, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """D23: dialog «Сканировать» → plan arrives async into the still-open
+    dialog summary and the table caption names its card (no stale numbers)."""
+    card = tmp_path / "CARDD"
+    card.mkdir()
+    (card / "DJI_0001.MP4").write_bytes(make_dji_mp4_bytes(serial="SN001"))
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window._on_volume_offered(str(card), "card", ["тест"])
+    assert window._dialog is not None
+    assert window._dialog._plan_btn.text() == "Сканировать"
+    assert "На карте" in window._dialog._info.text()  # raw counts first
+    assert "План не построен" in window._plan_caption.text()
+    window._dialog.plan_requested.emit()
+    assert window._worker is not None
+    _pump_worker(qapp, window._worker)
+    assert "К плану" in window._dialog._info.text()  # fresh plan numbers, not stale
+    assert "План для карты" in window._plan_caption.text()
+    assert "CARDD" in window._plan_caption.text()
     window.close()
     i18n.set_language("system")
 
