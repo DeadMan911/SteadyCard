@@ -50,17 +50,25 @@
 2. WAV/BWF от Zoom F3 и DJI Mic (Q9: модель/дата из bext).
 По приходу путей: read-only probe, таблица «читается/нет», правки по факту.
 
-### Живой прогон на карте Sony XAVC-S (2026-12-10, read-only)
+### Живые прогоны карт (2026-12-10, read-only)
 
-- Владелец подключил карту `/Volumes/Untitled` (USB, ExFAT, M4ROOT).
+**Sony XAVC-S `/Volumes/Untitled`:**
 - Read-only probe без копирования, 3 файла (352 на карте не тронуты):
   - `Air9265.MP4`: gamma S-Log3.Cine (NRT), 4K, 2ch/16bit/48k, модель
     `ILCE-7SM3` — из sidecar `M01.xml` (Q8 закрыт); план: `cam1 a7s3 slog3cine 4K`;
   - SUB-прокси `Air9471S03.MP4`: Rec.709/FullHD, модель не читается (sidecar
     нет) → `cam2 unknown rec709 FullHD` (честно).
-- Коммиты: probe-sidecar + алиасы модели. Q10 открыт: `slog3cine` vs слияние
-  с `slog3` (ручной стиль владельца). Q9 (Zoom F3/DJI Mic bext) — ждёт карту
-  рекордера.
+- Коммиты: probe-sidecar + алиасы модели.
+
+**Zoom F3 `/Volumes/F3_SD`:**
+- bext Originator = «ZOOM F3» → модель F3, план `rec1 f3 32bit`
+  (Q9 закрыт для F3; DJI Mic — NEEDS_SAMPLE).
+- Даты bext за два дня (2026-11-20/21); `--date 2026-11-21` отбирает
+  6 из 10 файлов верно.
+- Решения владельца внедрены: D11 (S-Log3.Cine → `slog3cine`, без слияния),
+  D12 (прокси: два чекбокса; режимы «оставить» / соседняя `<папка> SUB` /
+  Resolve Studio `Proxy/<имя оригинала>`; оphans пропускаются с причиной).
+  Коммиты: 4a84b21 (прокси), bext-модель.
 
 ### Следующий шаг
 
