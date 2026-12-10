@@ -276,8 +276,8 @@ def test_verify_sha256_mismatch_deletes_copy(
     root = tmp_path / "root"
     real = copyplan._file_sha256
 
-    def lying(path: Path) -> str:
-        return "0" * 64 if path.parent == root or root in path.parents else real(path)
+    def lying(path: Path, *args: object) -> str | None:  # noqa: ANN401 - fake hash
+        return "0" * 64 if path.parent == root or root in path.parents else real(path, *args)  # type: ignore[arg-type]
 
     monkeypatch.setattr(copyplan, "_file_sha256", lying)
     summary = execute_copy(build_plan(card, root), verify=True)
@@ -640,3 +640,29 @@ def test_pause_blocks_copy_until_resumed(dji_card, tmp_path: Path) -> None:
     assert not thread.is_alive()
     assert outcome["summary"].ok  # type: ignore[attr-defined]
     assert len(outcome["summary"].copied) == 3  # type: ignore[attr-defined]
+
+
+def test_sha256_verify_honours_stop(dji_card, tmp_path: Path) -> None:
+    """D39 (gate M8): hashing polls stop between chunks — a stopped verify
+    returns None (→ cancelled run) instead of hashing to completion deaf."""
+    import hashlib
+
+    card = dji_card()
+    src = card / "DCIM" / "100MEDIA" / "DJI_0001.MP4"
+    expected = hashlib.sha256(src.read_bytes()).hexdigest()
+    assert copyplan._file_sha256(src) == expected
+    assert copyplan._file_sha256(src, should_stop=lambda: True) is None
+
+    root = tmp_path / "root"
+    armed = {"on": False}
+
+    def progress_bytes(done: int, grand: int, entry: object) -> None:
+        armed["on"] = True  # stop from the next poll on
+
+    summary = execute_copy(
+        build_plan(card, root),
+        verify=True,
+        progress_bytes=progress_bytes,
+        should_stop=lambda: armed["on"],
+    )
+    assert summary.cancelled and summary.failed == []

@@ -336,9 +336,9 @@ class WorkerThread(QThread):
                 should_stop=lambda: self._stop,
                 should_pause=lambda: not self._resume_event.is_set(),
             )
-            if summary.cancelled:
-                self.done_fail.emit(i18n.t("Копирование остановлено"))
-                return
+            # D39 (gate M3): a cancelled summary still goes to done_ok so the
+            # GUI can mark the files copied before the stop as already-copied
+            # (the old done_fail dropped that, leaving stale «ready» rows).
             self.done_ok.emit(summary)
         except Exception as exc:  # surface any background failure in the UI
             self.done_fail.emit(str(exc))
@@ -1081,8 +1081,15 @@ class MainWindow(QMainWindow):
         self._progress.setValue(0)
         self._worker.done_ok.connect(self._on_worker_ok)
         self._worker.done_fail.connect(self._on_worker_fail)
-        self._worker.finished.connect(lambda: self._set_busy(False))
-        self._worker.start()
+        # D39 (gate M7): only THIS worker's finish clears busy — a stale
+        # finished from a previous worker must not unlock the flow early.
+        worker = self._worker
+        worker.finished.connect(lambda w=worker: self._on_worker_finished(w))
+        worker.start()
+
+    def _on_worker_finished(self, worker: WorkerThread) -> None:
+        if self._worker is worker:
+            self._set_busy(False)
 
     def _on_plan_built(self, plan: CopyPlan) -> None:
         """D33: fill the table as soon as the plan exists — during copying
@@ -1170,6 +1177,10 @@ class MainWindow(QMainWindow):
             )
             return
         summary = result
+        if summary.cancelled:  # type: ignore[attr-defined]  # D39 (gate M3)
+            self._status.setText(i18n.t("Копирование остановлено"))
+            self._refresh_plan_after_copy(cast("CopySummary", summary))
+            return
         copied = len(summary.copied)  # type: ignore[attr-defined]
         failed = len(summary.failed)  # type: ignore[attr-defined]
         verified = "" if failed else f" · {i18n.t('Отчёт: проверка размеров')} OK"
@@ -1356,7 +1367,13 @@ class MainWindow(QMainWindow):
             else i18n.t("План не построен")
         )
         self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
-        self._status.setText(i18n.t("Готово"))
+        # D39 (gate M4): a language switch mid-copy must not claim «Готово».
+        if self._paused:
+            self._status.setText(i18n.t("Пауза"))
+        elif self._busy:
+            self._status.setText(i18n.t("Копирование…"))
+        else:
+            self._status.setText(i18n.t("Готово"))
         self._update_flow_state()  # D38: localized Copy/Pause/Resume label
 
     # ---- donation offer on exit (D21, hardened D33) ------------------------

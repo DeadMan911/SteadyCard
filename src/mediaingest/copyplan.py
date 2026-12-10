@@ -405,10 +405,22 @@ class CopySummary:
         return not self.failed
 
 
-def _file_sha256(path: Path) -> str:
+def _file_sha256(
+    path: Path,
+    should_pause: Callable[[], bool] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+) -> str | None:
+    """SHA-256 of ``path``; None when stopped/paused-cancelled mid-read.
+
+    D39 (gate M8): verification of multi-GB copies polls stop/pause between
+    chunks like the copy loop does, so cancel stays responsive (and a pause
+    holds verification too) instead of running to completion deaf.
+    """
     digest = hashlib.sha256()
     with path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            if _wait_while_paused(should_pause, should_stop):
+                return None
             digest.update(chunk)
     return digest.hexdigest()
 
@@ -543,11 +555,18 @@ def execute_copy(
                 (entry, f"размер копии {actual} байт ≠ исходнику {expected} байт — копия удалена")
             )
             continue
-        digest = ""
+        digest: str | None = ""
         if verify:
             try:
-                digest = _file_sha256(entry.source)
-                hash_ok = digest == _file_sha256(entry.dest)
+                digest = _file_sha256(entry.source, should_pause, should_stop)
+                if digest is None:  # D39 (gate M8): stopped during verify
+                    summary.cancelled = True
+                    break
+                dest_digest = _file_sha256(entry.dest, should_pause, should_stop)
+                if dest_digest is None:
+                    summary.cancelled = True
+                    break
+                hash_ok = digest == dest_digest
             except OSError as exc:
                 entry.dest.unlink(missing_ok=True)
                 summary.failed.append((entry, f"sha256 не вычислен: {exc} — копия удалена"))
@@ -608,8 +627,8 @@ def _commit_part(tmp: Path, dest: Path) -> bool:
     """Commit ``tmp`` to ``dest`` without overwriting (D35 race guard).
 
     The plan picked ``dest`` when it was free, but the file system is shared:
-    something may have landed there since (the confirmation dialog is open
-    meanwhile).  ``os.link`` fails atomically with ``FileExistsError`` when
+    something may have landed there since.  ``os.link`` fails atomically
+    with ``FileExistsError`` when
     the target appeared, so the prestigious rename path cannot clobber it.
     Filesystems without hard links fall back to an existence check plus
     rename.  Returns False when ``dest`` is taken — caller cleans ``tmp``.

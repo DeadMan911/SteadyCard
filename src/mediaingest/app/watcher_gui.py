@@ -95,8 +95,7 @@ class CardDialog(QDialog):
     """One card's offer: [Сканировать] [Копировать] [Пропустить] (+ never-list).
 
     A Paseo-styled card over the main window (not an OS window).  Copy is
-    enabled only once a session root is chosen (D23: no master switch —
-    the per-copy confirmation in the main window is the gate).
+    enabled only once a session root is chosen (D23: no master switch).
     """
 
     plan_requested = Signal()
@@ -175,8 +174,7 @@ class CardDialog(QDialog):
         self._info.setText(f"{prefix} {files} {files_word(files)} · {format_size(bytes_total)}")
 
     def set_copy_enabled(self, enabled: bool) -> None:
-        """Enabled only when a session root is chosen (D23: no master switch;
-        the per-copy confirmation is the gate)."""
+        """Enabled only when a session root is chosen (D23: no master switch)."""
         self._copy_btn.setEnabled(enabled)
         self._hint.setText("" if enabled else t("Сначала выберите назначение"))
 

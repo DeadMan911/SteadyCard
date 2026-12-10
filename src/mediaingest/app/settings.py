@@ -1,9 +1,9 @@
 """Persisted GUI settings (QSettings): session root, language, options.
 
 Safety (D23, committee): there is no persistent copy master switch — a
-remembered «enabled» silently stops protecting. Instead, every copy run
-starts with a one-time confirmation (card, root, file count, volume), the
-same shape as the CLI ``y/N`` prompt. The language defaults to ``system``
+remembered «enabled» silently stops protecting. Copying is gated by the
+plan itself (D38: pressing «Копировать» starts at once; the CLI keeps its
+own ``y/N`` prompt). The language defaults to ``system``
 (follow the macOS UI language; unknown locale → English).
 """
 

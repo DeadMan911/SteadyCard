@@ -1,8 +1,8 @@
 """CLI: ``scan`` (dry plan) and ``copy --root`` (plan + copy).
 
 ``scan`` never writes anything.  ``copy`` requires an explicit ``--root``
-(the operator's confirmation is the command itself; the GUI keeps its own
-master switch, off by default).  Without ``--root`` copy prints the plan
+(the operator's confirmation is the command itself).  Without ``--root``
+copy prints the plan
 for the given root-less grouping and exits.
 """
 

@@ -160,6 +160,16 @@ versions match GitHub releases (tags). Every release updates this file.
   re-copied as `_dup1`); the column is now “Status” (“Ready to copy” /
   “Already copied”); Copy starts immediately with no confirmation dialog,
   turns into Pause/Resume while running, with Cancel beside it.
+- **RU:** правки по гейту qwen4-max (D39): при отмене копирования уже
+  скопированные файлы сразу видны как «Уже скопировано» (раньше таблица
+  отставала до следующего перестроения плана); проверка sha256 теперь
+  реагирует на «Отмена»/«Пауза»; английские переводы причин unknown;
+  тест суточной даты больше не ломается на следующий день.
+- **EN:** fixes from the qwen4-max gate (D39): cancelling a copy now marks
+  the files copied before the stop as “Already copied” immediately (the
+  table used to lag until the next re-plan); sha256 verification now
+  honours Cancel/Pause; English translations for unknown reasons; the
+  daily-date test no longer breaks tomorrow.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

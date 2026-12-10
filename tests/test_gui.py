@@ -24,6 +24,7 @@ from mediaingest.copyplan import (
     LEGACY_LEDGER_NAME,
     LEGACY_REPORT_NAME,
     REPORT_NAME,
+    CopySummary,
     build_plan,
     execute_copy,
 )
@@ -64,7 +65,9 @@ def test_i18n_overlay_is_complete() -> None:
 
 
 def test_default_root_name_is_iso_date() -> None:
-    assert default_root_name() == "2026.12.10"
+    from datetime import date
+
+    assert default_root_name() == date.today().strftime("%Y.%m.%d")  # D39 (gate M1)
 
 
 def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # noqa: ANN001
@@ -543,5 +546,32 @@ def test_row_fill_geometry_and_repaint(qapp, card: Path, tmp_path: Path, store) 
     window._todo_rows = [1]
     window._on_progress_bytes(10, 100, "F.MP4", 25, 100, 0)
     assert sorted(captured) == [(1, 0), (1, 1), (1, 2), (1, 3)]  # whole row repaints
+    window.close()
+    i18n.set_language("system")
+
+
+def test_cancelled_copy_marks_copied_rows(
+    qapp, card: Path, tmp_path: Path, store, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: ANN001
+    """D39 (gate M3): cancelling mid-copy must not leave the table claiming
+    «ready» for files the ledger already proves copied before the stop."""
+    import mediaingest.app.window as window_mod
+
+    root = tmp_path / "shoot"
+    root.mkdir()
+
+    def fake_execute(plan, **kwargs: object) -> CopySummary:
+        todo = plan.copy_entries()
+        return CopySummary(copied=todo[:1], cancelled=True)
+
+    monkeypatch.setattr(window_mod, "execute_copy", fake_execute)
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store, root_dir=str(root))
+    window._card_edit.setText(str(card))
+    window._on_copy()
+    _pump_worker(qapp, window._worker)
+    assert "остановлено" in window._status.text()
+    statuses = [window._table.item(r, 3).text() for r in range(window._table.rowCount())]
+    assert sum(1 for s in statuses if s.startswith("Уже скопировано")) == 1
+    assert window._copy_btn.isEnabled()  # the rest stays copyable
     window.close()
     i18n.set_language("system")
