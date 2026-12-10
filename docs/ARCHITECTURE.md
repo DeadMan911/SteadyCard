@@ -244,6 +244,11 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
 
 - D14 (решение владельца, 2026-12-10, Q11): пары `_edit`/`_orig` DJI Mic —
   переносить ОБЕ (как сейчас), без фильтрации.
+- D15 (решение владельца, 2026-12-10, Q12): BMD-алиасы токенов —
+  «Blackmagic Pocket Cinema Camera 4K» → `bmpcc4k` (решение владельца;
+  «pocket4k» отклонён — путает с DJI Osmo Pocket), gamma «Blackmagic Design
+  Film Gen 5» → `bmdfilm5` (вариант агента, принято по умолчанию — владелец
+  может переопределить). Live-папка BMPCC 4K: `cam1 bmpcc4k bmdfilm5 4K`.
 
 Живые находки (карта Panasonic GH7 `/Volumes/LUMIX`, read-only, 2026-12-10):
 
