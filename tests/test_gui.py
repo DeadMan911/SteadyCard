@@ -144,6 +144,7 @@ def test_progress_bytes_updates_bar(qapp, store) -> None:  # noqa: ANN001
     # D27 (owner): left panel is headed «Источник» (card), right «Назначение» (root)
     assert window._card_caption.text() == "ИСТОЧНИК"  # SteadyTakes block header (D30)
     assert window._root_caption.text() == "НАЗНАЧЕНИЕ"
+    assert window._root_locked_label.wordWrap()  # D35/m1: RU hint must not clip
     assert not hasattr(window, "_options_card")  # no «Опции» card in SteadyTakes (D30)
     assert not window._progress.isHidden()  # D25: visible even when idle
     assert not window._progress.isEnabled()  # ...but inactive

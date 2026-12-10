@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -196,13 +198,15 @@ def test_verification_size_mismatch_fails_entry(
     root = tmp_path / "root"
     plan = build_plan(card, root)
 
-    real_replace = copyplan._atomic_replace
+    real_commit = copyplan._commit_part
 
-    def corrupted_replace(src: Path, dst: Path) -> None:
-        real_replace(src, dst)
-        dst.write_bytes(dst.read_bytes()[:-1])  # simulate truncated copy
+    def corrupted_commit(tmp: Path, dst: Path) -> bool:
+        committed = real_commit(tmp, dst)
+        if committed:
+            dst.write_bytes(dst.read_bytes()[:-1])  # simulate truncated copy
+        return committed
 
-    monkeypatch.setattr(copyplan, "_atomic_replace", corrupted_replace)
+    monkeypatch.setattr(copyplan, "_commit_part", corrupted_commit)
     summary = execute_copy(plan)
     assert not summary.ok
     assert {e.source.name for e, _ in summary.failed} == {
@@ -412,3 +416,120 @@ def test_audio_inherits_device_from_video_sibling(tmp_path: Path) -> None:
     assert entries[f"{stem}.WAV"].folder.endswith("osmonano 16bit")
     assert entries["ORPHAN.WAV"].folder.endswith("unknown 16bit")  # no sibling → honest
     assert entries[f"{stem}.WAV"].folder != entries["ORPHAN.WAV"].folder
+
+
+# ---- D35 gate fixes: race guard, honest ledger match, fsync ----------------
+
+
+def test_race_dest_created_after_plan_is_never_overwritten(dji_card, tmp_path: Path) -> None:
+    """B1: a file landing at dest after planning (confirmation dialog is
+    open meanwhile) must survive byte-for-byte; the entry fails honestly."""
+    card = dji_card()
+    root = tmp_path / "root"
+    plan = build_plan(card, root)
+    entry = next(e for e in plan.entries if e.source.name == "DJI_0001.MP4")
+    entry.dest.parent.mkdir(parents=True, exist_ok=True)
+    entry.dest.write_bytes(b"USER FILE")
+
+    summary = execute_copy(plan)
+
+    assert entry.dest.read_bytes() == b"USER FILE"
+    assert any(failed is entry for failed, _reason in summary.failed)
+    assert len(summary.copied) == 2
+    ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
+    rel = entry.dest.relative_to(root).as_posix()
+    assert rel not in ledger["entries"]
+    report = (root / copyplan.REPORT_NAME).read_text(encoding="utf-8")
+    assert "Назначение:" in report and "Корень" not in report  # M3
+
+
+def test_cancel_mid_file_preserves_race_created_dest(dji_card, tmp_path: Path) -> None:
+    """B1: cancelling mid-file cleans only our .part, never a user file
+    that appeared at dest while we were copying."""
+    card = dji_card()
+    root = tmp_path / "root"
+    plan = build_plan(card, root)
+    entry = next(e for e in plan.entries if e.source.name == "DJI_0001.MP4")
+    stop = {"on": False}
+
+    def on_bytes(done: int, total: int, e) -> None:  # noqa: ANN001
+        if e is entry and not stop["on"]:
+            entry.dest.parent.mkdir(parents=True, exist_ok=True)
+            entry.dest.write_bytes(b"USER FILE")
+            stop["on"] = True
+
+    summary = execute_copy(plan, progress_bytes=on_bytes, should_stop=lambda: stop["on"])
+    assert summary.cancelled
+    assert entry.dest.read_bytes() == b"USER FILE"
+    assert not list(root.rglob("*.part"))
+
+
+def test_cross_card_same_relpath_and_size_is_not_already_copied(dji_card, tmp_path: Path) -> None:
+    """M1: ledger identity is the source path — another physical card with
+    the same relpath and size must still be copied (as _dup1)."""
+    card = dji_card()
+    root = tmp_path / "root"
+    execute_copy(build_plan(card, root))
+    original = (card / "DCIM" / "100MEDIA" / "DJI_0001.MP4").read_bytes()
+
+    # second physical card: identical layout (same folders), one byte flipped
+    card2 = tmp_path / "card2"
+    shutil.copytree(card, card2)
+    flipped = bytearray(original)
+    flipped[30] ^= 0xFF  # inside the mdat payload: same size, new content
+    (card2 / "DCIM" / "100MEDIA" / "DJI_0001.MP4").write_bytes(bytes(flipped))
+
+    plan2 = build_plan(card2, root)
+    entry2 = next(e for e in plan2.entries if e.source.name == "DJI_0001.MP4")
+    assert entry2.action == "copy"
+    execute_copy(plan2)
+    assert entry2.dest.read_bytes() == bytes(flipped)
+    assert entry2.dest.name == "DJI_0001_dup1.MP4"
+    kept = root / "cam2 pocket4p dlog 4K" / "DJI_0001.MP4"
+    assert kept.read_bytes() == original
+
+
+def test_truncated_copy_is_not_already_copied(dji_card, tmp_path: Path) -> None:
+    """M1/M2: a copy truncated by a power loss (ledger survived, bytes did
+    not) must be re-copied, not silently skipped forever."""
+    card = dji_card()
+    root = tmp_path / "root"
+    execute_copy(build_plan(card, root))
+    dest = root / "cam2 pocket4p dlog 4K" / "DJI_0001.MP4"
+    full = dest.read_bytes()
+    dest.write_bytes(full[:10])
+
+    plan2 = build_plan(card, root)
+    entry = next(e for e in plan2.entries if e.source.name == "DJI_0001.MP4")
+    assert entry.action == "copy"
+    execute_copy(plan2)
+    assert entry.dest.read_bytes() == full
+    assert dest.read_bytes() == full[:10]  # truncated file itself untouched
+
+
+def test_same_size_source_edit_is_not_already_copied(dji_card, tmp_path: Path) -> None:
+    """M1: same size, changed bytes — the recorded source mtime tripwire
+    must reject the match."""
+    card = dji_card()
+    root = tmp_path / "root"
+    execute_copy(build_plan(card, root))
+    src = card / "DCIM" / "100MEDIA" / "DJI_0001.MP4"
+    data = bytearray(src.read_bytes())
+    data[30] ^= 0xFF
+    src.write_bytes(bytes(data))
+    stat = src.stat()
+    os.utime(src, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+
+    plan2 = build_plan(card, root)
+    entry = next(e for e in plan2.entries if e.source.name == "DJI_0001.MP4")
+    assert entry.action == "copy"
+
+
+def test_copy_fsyncs_before_commit(dji_card, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """M2: file data (and ledger/dir) are fsynced, not just renamed."""
+    card = dji_card()
+    root = tmp_path / "root"
+    calls: list[int] = []
+    monkeypatch.setattr(os, "fsync", lambda fd: calls.append(fd))
+    execute_copy(build_plan(card, root))
+    assert calls

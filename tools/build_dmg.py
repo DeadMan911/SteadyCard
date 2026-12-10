@@ -135,6 +135,11 @@ def main(argv: list[str] | None = None) -> int:
         zip_out.unlink()
     subprocess.run(["ditto", "-c", "-k", "--keepParent", str(app), str(zip_out)], check=True)
     lines = [f"{sha256(zip_out)}  {zip_out.name}", f"{sha256(dmg_out)}  {dmg_out.name}"]
+    # D35: keep bundle-internal hashes too (build_app's list used to be lost)
+    for rel in ("Contents/MacOS/SteadyCard", "Contents/Info.plist"):
+        target = app / rel
+        if target.is_file():
+            lines.append(f"{sha256(target)}  SteadyCard.app/{rel}")
     (builds / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"готово: {dmg_out}")
     print(f"хэши: {builds / 'SHA256SUMS.txt'}")

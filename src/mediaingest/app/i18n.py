@@ -83,7 +83,7 @@ _en: dict[str, str] = {
     "Прокси: соседняя папка «<папка> SUB», имена без изменений": (
         'Proxies: sibling folder "<folder> SUB", names unchanged'
     ),
-    "Семейства детекта": "Detect families",
+    " · прокси": " · proxy",
     "Сканировать": "Scan",
     "Копировать": "Copy",
     "Отчёт": "Report",
@@ -94,7 +94,7 @@ _en: dict[str, str] = {
     "Файлы не найдены": "No files found",
     "Сканирование…": "Scanning…",
     "Копирование…": "Copying…",
-    "Копирование остановлено между файлами": "Copy stopped between files",
+    "Копирование остановлено": "Copy stopped",
     "Сначала выберите назначение": "Choose a destination first",
     "Имя новой папки назначения:": "New destination folder name:",
     "Создать назначение": "Create destination",

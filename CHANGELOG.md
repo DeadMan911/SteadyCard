@@ -105,6 +105,20 @@ versions match GitHub releases (tags). Every release updates this file.
   `tools/build_number.txt`, stamped into the bundle (`CFBundleVersion`),
   the sidebar footer, the About window and the DMG file name
   (`0.1.0-dev+b59`); build folders are unique and never overwritten.
+- **RU:** глубокий гейт перед релизом нашёл и починили (D35): файл,
+  появившийся в назначении после плана, больше не перезаписывается и не
+  удаляется при отмене; ложные «уже скопировано» отсекаются по пути и
+  времени источника и фактическому размеру копии (битая копия после
+  обрыва питания будет перекопирована, а не пропущена); данные и журнал
+  теперь сбрасываются на диск (fsync) до коммита; убраны остатки
+  старого термина назначения из отчёта и CLI; обновлена документация.
+- **EN:** deep pre-release gate findings fixed (D35): a file that appears
+  in the destination after planning is never overwritten or deleted on
+  cancel; false “already copied” matches are rejected by source path,
+  source mtime and the copy's actual on-disk size (a copy truncated by a
+  power loss is re-copied, not skipped forever); data and ledger are
+  fsynced before commit; leftover old destination wording removed from
+  the report and CLI; documentation updated.
 
 ### M2 — GUI v0.1 (2026-12-10)
 

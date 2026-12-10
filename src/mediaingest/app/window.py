@@ -16,6 +16,7 @@ an app restart (safety contract, ARCHITECTURE §1.4).
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import cast
@@ -47,7 +48,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..copyplan import MEDIA_SUFFIXES, CopyPlan, PlanEntry, build_plan, execute_copy
+from ..copyplan import MEDIA_SUFFIXES, CopyPlan, CopySummary, PlanEntry, build_plan, execute_copy
 from ..families import FAMILIES, FamilyStatus
 from ..headers import default_families
 from . import i18n
@@ -96,7 +97,6 @@ UI_STRINGS: tuple[str, ...] = (
     "Прокси остаются на карте",
     "Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)",
     "Прокси: соседняя папка «<папка> SUB», имена без изменений",
-    "Семейства детекта",
     "Язык интерфейса",
     "Сканировать",
     "Копировать",
@@ -125,7 +125,7 @@ UI_STRINGS: tuple[str, ...] = (
     "Готово",
     "Сканирование…",
     "Копирование…",
-    "Копирование остановлено между файлами",
+    "Копирование остановлено",
     "Сначала выберите назначение",
     "Имя новой папки назначения:",
     "Создать назначение",
@@ -267,14 +267,17 @@ class WorkerThread(QThread):
                 self.done_fail.emit(i18n.t("Копирование отменено"))
                 return
 
-            def progress(entry: PlanEntry) -> None:
-                self.progressed.emit(todo.index(entry) + 1, total, entry.source.name)
-
             meta: dict[int, tuple[int, int, int]] = {}
             before = 0
             for idx, todo_entry in enumerate(todo):
                 meta[id(todo_entry)] = (idx, before, todo_entry.size)
                 before += todo_entry.size
+
+            def progress(entry: PlanEntry) -> None:
+                # D35: done-count via the id map built above (was todo.index
+                # — O(n²) and equality-based, fragile with duplicate entries).
+                idx = meta.get(id(entry), (0, 0, 0))[0]
+                self.progressed.emit(idx + 1, total, entry.source.name)
 
             def progress_bytes(done: int, grand: int, entry: PlanEntry) -> None:
                 idx, entry_before, entry_size = meta.get(id(entry), (0, 0, entry.size))
@@ -290,7 +293,7 @@ class WorkerThread(QThread):
                 should_stop=lambda: self._stop,
             )
             if summary.cancelled:
-                self.done_fail.emit(i18n.t("Копирование остановлено между файлами"))
+                self.done_fail.emit(i18n.t("Копирование остановлено"))
                 return
             self.done_ok.emit(summary)
         except Exception as exc:  # surface any background failure in the UI
@@ -419,6 +422,7 @@ class MainWindow(QMainWindow):
         body.addWidget(self._root_label)
         self._root_locked_label = QLabel(i18n.t("Назначение заблокировано до перезапуска"), block)
         self._root_locked_label.setObjectName("meta")
+        self._root_locked_label.setWordWrap(True)  # D35: RU hint clipped in the narrow panel
         self._root_locked_label.setVisible(False)
         body.addWidget(self._root_locked_label)
 
@@ -1086,22 +1090,29 @@ class MainWindow(QMainWindow):
             )
         else:
             self._status.setText(f"{i18n.t('Готово')}: {copied} {i18n.files_word(copied)}{verified}")
-        self._refresh_plan_after_copy()
+        self._refresh_plan_after_copy(cast("CopySummary", summary))
 
-    def _refresh_plan_after_copy(self) -> None:
-        """Re-scan so already-copied files show the honest ledger state."""
-        card = self._current_card()
-        if card is None:
+    def _refresh_plan_after_copy(self, summary: CopySummary) -> None:
+        """Show copied files as already-copied — without re-probing the card.
+
+        D35 (gate m4): the old refresh re-ran ``build_plan`` synchronously in
+        the GUI thread (seconds of freeze on real cards).  The summary
+        already knows exactly which entries were committed and the ledger
+        now proves them, so mark those entries already-copied (via
+        ``replace`` — entries are frozen) and refill the table from the
+        existing plan — no disk rescan.
+        """
+        copied_ids = {id(entry) for entry in summary.copied}
+        if self._plan is None or not copied_ids:
             return
-        plan = build_plan(
-            card,
-            self._root,
-            enabled_families=self._enabled_families(),
-            date_filter=self._date_filter(),
-            proxy_mode=self._proxy_mode(),
-        )
-        self._plan = plan
-        self._fill_table(plan)
+        # PlanEntry is frozen: rebuild the committed entries via replace().
+        self._plan.entries = [
+            replace(entry, action="already-copied", reason="уже скопирован (ledger)")
+            if id(entry) in copied_ids
+            else entry
+            for entry in self._plan.entries
+        ]
+        self._fill_table(self._plan)
 
     def _on_worker_fail(self, message: str) -> None:
         self._summary_dialog = None
@@ -1162,9 +1173,9 @@ class MainWindow(QMainWindow):
             if entry.is_sidecar:
                 action += " · XML"
             if entry.is_proxy:
-                action += " · прокси"
+                action += i18n.t(" · прокси")
             for facet, reason in sorted(entry.unknown_reasons.items()):
-                action += f" · {facet}: {reason}"
+                action += f" · {facet}: {i18n.t_reason(reason)}"
             item = QTableWidgetItem(action)
             item.setForeground(QBrush(QColor(TEXT_FAINT)))
             self._table.setItem(row, 3, item)

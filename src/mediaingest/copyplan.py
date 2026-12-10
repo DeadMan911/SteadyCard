@@ -5,9 +5,11 @@ Flow per the safety contract (``docs/ARCHITECTURE.md`` §6):
 * ``build_plan`` — dry grouping of a card into contract folders
   (:mod:`mediaingest.naming`), name-collision resolution and the
   ``already-copied`` check against the ledger.  Nothing is written.
-* ``execute_copy`` — ``shutil.copy2`` only (originals on the card are never
-  modified), per-file atomic writes (``*.part`` → ``os.replace``), ledger
-  updated atomically (tmp + rename) after every file, report written last.
+* ``execute_copy`` — chunked writes (1 MiB) with ``copystat`` metadata
+  (copy2 semantics; originals on the card are never modified), fsync before
+  commit, per-file atomic writes (``*.part`` → commit without overwriting,
+  D35), ledger updated atomically (tmp + fsync + rename) after every file,
+  report written last.
 * Collisions are never overwritten: a suffix ``_dup<N>`` is added and noted.
 """
 
@@ -16,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -138,7 +141,7 @@ def build_plan(
         else:
             dest_dir = root / folder
             name = profile.path.name
-            ledger_hit = _ledger_match(ledger, card, profile.path, size)
+            ledger_hit = _ledger_match(ledger, card, profile.path, size, root=root)
             if ledger_hit is not None and (root / ledger_hit).is_file():
                 dest = root / ledger_hit
                 action, reason = "already-copied", "уже скопирован (ledger)"
@@ -277,7 +280,7 @@ def _proxy_entries(
             else:
                 dest_dir = root / f"{folder} SUB"
                 name = profile.path.name
-            ledger_hit = _ledger_match(ledger, card, profile.path, size)
+            ledger_hit = _ledger_match(ledger, card, profile.path, size, root=root)
             if ledger_hit is not None and (root / ledger_hit).is_file():
                 dest = root / ledger_hit
                 action, reason = "already-copied", "уже скопирован (ledger)"
@@ -329,7 +332,7 @@ def _sidecar_entries(
         dest = sidecar
         if root is not None:
             dest_dir = root / folder
-            ledger_hit = _ledger_match(ledger, card, sidecar, size)
+            ledger_hit = _ledger_match(ledger, card, sidecar, size, root=root)
             if ledger_hit is not None and (root / ledger_hit).is_file():
                 dest = root / ledger_hit
                 action, reason = "already-copied", "уже скопирован (ledger)"
@@ -418,6 +421,10 @@ def _copy_with_progress(
             copied += len(chunk)
             if on_bytes is not None:
                 on_bytes(copied)
+        # D35: flush + fsync before the commit rename — without it a power
+        # loss can leave a renamed-but-empty file behind a lying ledger.
+        fout.flush()
+        os.fsync(fout.fileno())
     shutil.copystat(src, tmp)
     return True
 
@@ -443,14 +450,18 @@ def execute_copy(
     for a determinate progress bar (D24).
     """
     if plan.root is None:
-        raise CopyError("корень не задан: копирование требует --root")
+        raise CopyError("назначение не задано: копирование требует выбранного назначения")
     root = plan.root
     todo = plan.copy_entries()
     if todo:
-        root.mkdir(parents=True, exist_ok=True)
-        fits, free = check_free_space(root, sum(e.size for e in todo))
+        needed = sum(e.size for e in todo)
+        # D35: check BEFORE creating the root — a failed run must not leave
+        # an empty destination folder behind (check_free_space probes the
+        # nearest existing ancestor for a not-yet-created root).
+        fits, free = check_free_space(root, needed)
         if not fits:
-            raise CopyError(f"не хватает места: нужно {sum(e.size for e in todo)} байт, свободно {free}")
+            raise CopyError(f"не хватает места: нужно {needed} байт, свободно {free}")
+        root.mkdir(parents=True, exist_ok=True)
     ledger = _load_ledger(root)
     summary = CopySummary()
     grand_total = sum(e.size for e in todo)
@@ -471,14 +482,21 @@ def execute_copy(
             finished = _copy_with_progress(
                 entry.source, tmp, _entry_bytes if progress_bytes is not None else None, should_stop
             )
-            if finished:
-                _atomic_replace(tmp, entry.dest)
+            if finished and not _commit_part(tmp, entry.dest):
+                # D35: a file appeared at dest after planning — never
+                # overwrite or delete it; this entry fails honestly and
+                # the next run replans it as _dup<N>.
+                _cleanup_partial(tmp)
+                summary.failed.append(
+                    (entry, "файл уже есть в назначении (появился после плана) — не перезаписан")
+                )
+                continue
         except OSError as exc:
-            _cleanup_partial(entry.dest, tmp)
+            _cleanup_partial(tmp)
             summary.failed.append((entry, f"копирование не удалось: {exc}"))
             continue
         if not finished:
-            _cleanup_partial(entry.dest, tmp)
+            _cleanup_partial(tmp)
             summary.cancelled = True
             break
         actual = _size_of(entry.dest)
@@ -511,6 +529,10 @@ def execute_copy(
             "size": entry.size,
             "verified": "sha256" if verify else "size",
         }
+        # D35: cheap content-change tripwire for the already-copied check —
+        # same-size source edits change mtime.
+        with contextlib.suppress(OSError):
+            record["source_mtime_ns"] = entry.source.stat().st_mtime_ns
         if verify:
             record["sha256"] = digest
         ledger[rel] = record
@@ -523,12 +545,51 @@ def execute_copy(
     return summary
 
 
-def _cleanup_partial(dest: Path, tmp: Path) -> None:
-    """Remove a partially written copy (both the .part file and any target)."""
+def _cleanup_partial(tmp: Path) -> None:
+    """Remove a partially written ``.part`` copy.  D35: never the target —
+    a file at ``dest`` may belong to the user (created after planning);
+    only copies this run itself committed are deleted, explicitly, on
+    verify mismatch."""
     with contextlib.suppress(OSError):
         tmp.unlink(missing_ok=True)
-    with contextlib.suppress(OSError):
-        dest.unlink(missing_ok=True)
+
+
+def _fsync_dir(path: Path) -> None:
+    """Best-effort directory fsync so a committed rename itself is durable."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _commit_part(tmp: Path, dest: Path) -> bool:
+    """Commit ``tmp`` to ``dest`` without overwriting (D35 race guard).
+
+    The plan picked ``dest`` when it was free, but the file system is shared:
+    something may have landed there since (the confirmation dialog is open
+    meanwhile).  ``os.link`` fails atomically with ``FileExistsError`` when
+    the target appeared, so the prestigious rename path cannot clobber it.
+    Filesystems without hard links fall back to an existence check plus
+    rename.  Returns False when ``dest`` is taken — caller cleans ``tmp``.
+    """
+    try:
+        os.link(tmp, dest)
+    except FileExistsError:
+        return False
+    except OSError:
+        if dest.exists():
+            return False
+        _atomic_replace(tmp, dest)
+        return True
+    tmp.unlink(missing_ok=True)
+    _fsync_dir(dest.parent)
+    return True
 
 
 # ---- collisions -------------------------------------------------------------
@@ -572,15 +633,43 @@ def _ledger_match(
     card: Path,
     source: Path,
     size: int,
+    root: Path | None = None,
 ) -> str | None:
-    """Target relpath when the ledger has this card file (relpath + size)."""
+    """Target relpath when the ledger proves *this* source was copied intact.
+
+    D35 (gate M1): relpath+size alone produced false ``already-copied``
+    across different cards, after same-size source edits, and for copies
+    truncated by a power loss.  A record now matches only when the recorded
+    source path is this source (when recorded), the source mtime still
+    matches (when recorded), and — given ``root`` — the target file exists
+    with exactly the expected size.
+    """
     try:
         rel = source.relative_to(card).as_posix()
     except ValueError:
         rel = source.name
+    mtime_ns: int | None = None
+    mtime_loaded = False
     for target, rec in ledger.items():
-        if rec.get("relpath") == rel and str(rec.get("size")) == str(size):
-            return target
+        if rec.get("relpath") != rel or str(rec.get("size")) != str(size):
+            continue
+        recorded_source = rec.get("source")
+        if recorded_source and str(recorded_source) != str(source):
+            continue
+        if rec.get("source_mtime_ns") is not None:
+            if not mtime_loaded:
+                mtime_loaded = True
+                with contextlib.suppress(OSError):
+                    mtime_ns = source.stat().st_mtime_ns
+            if mtime_ns is None or str(rec["source_mtime_ns"]) != str(mtime_ns):
+                continue
+        if root is not None:
+            try:
+                if (root / target).stat().st_size != size:
+                    continue
+            except OSError:
+                continue
+        return target
     return None
 
 
@@ -594,12 +683,16 @@ def _write_ledger(root: Path, ledger: dict[str, dict[str, object]]) -> None:
     }
     path = root / LEDGER_NAME
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    with tmp.open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps(payload, ensure_ascii=False, indent=2))
+        fh.flush()
+        os.fsync(fh.fileno())  # D35: ledger bytes durable before the rename
     _atomic_replace(tmp, path)
 
 
 def _atomic_replace(src: Path, dst: Path) -> None:
     src.replace(dst)
+    _fsync_dir(dst.parent)
 
 
 # ---- report -----------------------------------------------------------------
@@ -618,7 +711,7 @@ def _write_report(plan: CopyPlan, summary: CopySummary) -> None:
         "SteadyCard — отчёт о копировании",
         f"Дата: {datetime.now().isoformat(timespec='seconds')}",
         f"Карта: {plan.card}",
-        f"Корень: {plan.root}",
+        f"Назначение: {plan.root}",
         f"Скопировано: {len(copied)} файл(ов), пропущено (already-copied): "
         f"{len([e for e in plan.entries if e.action == 'already-copied'])}, "
         f"не скопировано по дате: {len([e for e in plan.entries if e.action == 'skip-date'])}, "

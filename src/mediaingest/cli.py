@@ -150,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
                 date_filter=args.date,
                 proxy_mode=args.proxy or "off",
             )
-            print("Корень не задан — только план (копирования не было):")
+            print("Назначение не задано — только план (копирования не было):")
             _print_plan(plan)
             return 0
         return _copy(
