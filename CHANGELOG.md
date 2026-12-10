@@ -34,6 +34,17 @@ versions match GitHub releases (tags). Every release updates this file.
   works mid-file (D24); confirmation clarified (“device subfolders inside”);
   left panel decluttered — explanations moved to tooltips, “Card watcher” →
   “Offer on card insert”; fixed a crash when stopping the watcher on close.
+- **RU:** подтверждение копирования — просто короткий вопрос «Скопировать
+  материалы с карты?»; всплывающий диалог при вставке карты отключён (пункт
+  «Предлагать при вставке карты» убран); раскладка: выбор карты — сверху
+  слева, корень и «Отчёт» — сверху справа, «Сканировать»/«Копировать» над
+  таблицей, полоса прогресса видна всегда (неактивна без процесса); кнопка
+  «О приложении» и такое же окно, как в SteadyTakes (D25).
+- **EN:** copy confirmation is just a short “Copy media from card?” question;
+  the card-insert popup dialog is disabled (the offer toggle removed);
+  layout: card choice top-left, root + Report top-right, Scan/Copy above
+  the table, progress bar always visible (inactive when idle); “About”
+  button and the same About window as in SteadyTakes (D25).
 
 ### M2 — GUI v0.1 (2026-12-10)
 

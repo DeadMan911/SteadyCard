@@ -1,10 +1,11 @@
 """SteadyCard main window (M2): one page in the Paseo visual language.
 
-Layout per ``docs/ARCHITECTURE.md`` §7: left options card (session root with
-«Создать…»/«Выбрать…» and the locked state, detect families, optional
-audio date filter, language), right plan
-table (файл · устройство · папка · действие/причина), bottom status bar and
-the «Сканировать» / «Копировать» / «Отчёт» buttons.  Probing and copying run
+Layout (D25 owner revision): left options card (card selection on top,
+detect families, optional audio date filter, language, «О приложении» in
+the footer), right panel — top row session root («Создать…»/«Выбрать…»,
+locked state) + «Отчёт», then «Сканировать»/«Копировать» with the
+always-visible progress bar, then the plan table
+(файл · устройство · папка · действие/причина).  Probing and copying run
 in a background :class:`WorkerThread`; copying can be cancelled between
 files.  The session root locks after the first choice — a new choice needs
 an app restart (safety contract, ARCHITECTURE §1.4).
@@ -16,7 +17,7 @@ import threading
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QThread, QUrl, Signal
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QBrush, QCloseEvent, QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -63,9 +64,6 @@ UI_STRINGS: tuple[str, ...] = (
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown",
     "Производители камер",
     "Никогда не предлагать",
-    "Предлагать при вставке карты",
-    "Показывать диалог при вставке карты памяти; SSD не предлагаются",
-    "подпапки по устройствам внутри",
     "SteadyCard — карта",
     "Идёт подсчёт файлов…",
     " (нужен образец)",
@@ -94,9 +92,16 @@ UI_STRINGS: tuple[str, ...] = (
     "Отмена",
     "Пропустить",
     "Подтвердить копирование",
-    "Скопировать с карты",
-    "в корень",
+    "Скопировать материалы с карты",
     "Копирование отменено",
+    "О приложении",
+    "О приложении: версия и ссылки",
+    "Версия",
+    "сборка",
+    "Сортировка карт памяти в папки по метаданным файлов",
+    "Сайт: ",
+    "Telegram: ",
+    "Поддержка: ",
     "План для карты",
     "План не построен",
     "К плану",
@@ -265,8 +270,9 @@ class MainWindow(QMainWindow):
             self._choose_root(Path(root_dir), lock=True)
         self._retranslate()
         self.resize(1100, self._fit_height())
-        if self._settings.watch_enabled:
-            self._start_watcher()
+        # D25 (owner): the card-insert popup dialog is disabled for now —
+        # the watcher thread is not started and has no UI toggle. The
+        # dialog machinery stays for a possible future re-enable.
 
     def _fit_height(self) -> int:
         """Startup height fits the whole options card (owner request 2026-12-10)."""
@@ -289,39 +295,70 @@ class MainWindow(QMainWindow):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(self._build_options_card())
         layout.addWidget(scroll, 0)
+        # D25 (owner layout): right panel top = destination (session root)
+        # + report; below it the Scan/Copy actions with the always-visible
+        # progress bar; then the plan caption and the table.
         right = QWidget(central)
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(6)
+        right_layout.addWidget(self._build_root_block(right))
+        right_layout.addWidget(self._build_actions_block(right))
         self._plan_caption = QLabel(i18n.t("План не построен"), right)
         self._plan_caption.setObjectName("meta")
         right_layout.addWidget(self._plan_caption)
         right_layout.addWidget(self._build_table(), 1)
         layout.addWidget(right, 1)
-        layout.addWidget(self._build_actions_column(), 0)
+
+    def _build_root_block(self, parent: QWidget) -> QWidget:
+        """Destination (session root) block, top of the right panel (D25);
+        the report button sits in the same row. Layout moved here from the
+        left options card by the owner."""
+        block = QWidget(parent)
+        body = QVBoxLayout(block)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(6)
+        self._root_caption = QLabel(i18n.t("Корень съёмки — куда копировать"), block)
+        self._root_caption.setObjectName("cardTitle")
+        body.addWidget(self._root_caption)
+        self._root_label = QLabel(i18n.t("Корень не выбран"), block)
+        self._root_label.setObjectName("chip")
+        self._root_label.setWordWrap(True)
+        body.addWidget(self._root_label)
+        self._root_locked_label = QLabel(i18n.t("Корень сессии заблокирован до перезапуска"), block)
+        self._root_locked_label.setObjectName("meta")
+        self._root_locked_label.setVisible(False)
+        body.addWidget(self._root_locked_label)
+
+        self._create_root_btn = QPushButton(i18n.t("Создать…"), block)
+        self._choose_root_btn = QPushButton(i18n.t("Выбрать…"), block)
+        self._create_root_btn.clicked.connect(self._on_create_root)
+        self._choose_root_btn.clicked.connect(self._on_choose_root)
+        self._report_btn = QPushButton(i18n.t("Отчёт"), block)
+        self._report_btn.clicked.connect(self._on_report)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        buttons.addWidget(self._create_root_btn)
+        buttons.addWidget(self._choose_root_btn)
+        buttons.addStretch(1)
+        buttons.addWidget(self._report_btn)
+        body.addLayout(buttons)
+        return block
 
     def _build_options_card(self) -> QFrame:
         card = _Card(i18n.t("Опции"))
         self._options_card = card
         body = card.body
 
-        root_caption = QLabel(i18n.t("Корень съёмки — куда копировать"), card)
-        root_caption.setObjectName("cardTitle")
-        body.addWidget(root_caption)
-        self._root_label = QLabel(i18n.t("Корень не выбран"), card)
-        self._root_label.setObjectName("chip")
-        self._root_label.setWordWrap(True)
-        body.addWidget(self._root_label)
-        self._root_locked_label = QLabel(i18n.t("Корень сессии заблокирован до перезапуска"), card)
-        self._root_locked_label.setObjectName("meta")
-        self._root_locked_label.setVisible(False)
-        body.addWidget(self._root_locked_label)
-
-        self._create_root_btn = QPushButton(i18n.t("Создать…"), card)
-        self._choose_root_btn = QPushButton(i18n.t("Выбрать…"), card)
-        self._create_root_btn.clicked.connect(self._on_create_root)
-        self._choose_root_btn.clicked.connect(self._on_choose_root)
-        body.addLayout(_row(self._create_root_btn, self._choose_root_btn, stretch_last=False))
+        # D25 (owner layout): card selection first, at the top of the left panel.
+        self._card_caption = QLabel(i18n.t("Карта памяти — откуда копировать"), card)
+        self._card_caption.setObjectName("cardTitle")
+        body.addWidget(self._card_caption)
+        self._card_edit = QLineEdit(card)
+        self._card_edit.setPlaceholderText("/Volumes/…")
+        self._card_pick = QPushButton(i18n.t("Выбрать…"), card)
+        self._card_pick.clicked.connect(self._on_pick_card)
+        body.addLayout(_row(self._card_edit, self._card_pick))
 
         self._proxy_caption = QLabel(i18n.t("Прокси (камеры)"), card)
         self._proxy_caption.setObjectName("cardTitle")
@@ -340,14 +377,6 @@ class MainWindow(QMainWindow):
         self._verify_hashes.setChecked(self._settings.verify_hashes)
         self._verify_hashes.toggled.connect(self._on_verify_toggled)
         body.addWidget(self._verify_hashes)
-
-        self._watcher_check = QCheckBox(i18n.t("Предлагать при вставке карты"), card)
-        self._watcher_check.setChecked(self._settings.watch_enabled)
-        self._watcher_check.setToolTip(
-            i18n.t("Показывать диалог при вставке карты памяти; SSD не предлагаются")
-        )
-        self._watcher_check.toggled.connect(self._on_watcher_toggled)
-        body.addWidget(self._watcher_check)
 
         families_caption = QLabel(i18n.t("Производители камер"), card)
         families_caption.setObjectName("cardTitle")
@@ -389,15 +418,13 @@ class MainWindow(QMainWindow):
         self._language_combo.currentIndexChanged.connect(self._on_language_changed)
         body.addWidget(self._language_combo)
 
-        card_caption = QLabel(i18n.t("Карта памяти — откуда копировать"), card)
-        card_caption.setObjectName("cardTitle")
-        body.addWidget(card_caption)
-        self._card_edit = QLineEdit(card)
-        self._card_edit.setPlaceholderText("/Volumes/…")
-        self._card_pick = QPushButton(i18n.t("Выбрать…"), card)
-        self._card_pick.clicked.connect(self._on_pick_card)
-        body.addLayout(_row(self._card_edit, self._card_pick))
         body.addStretch(1)
+        # D25: «О приложении» — sidebar footer button, as in SteadyTakes.
+        self._about_btn = QPushButton(i18n.t("О приложении"), card)
+        self._about_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._about_btn.setToolTip(i18n.t("О приложении: версия и ссылки"))
+        self._about_btn.clicked.connect(self._open_about_dialog)
+        body.addWidget(self._about_btn)
         return card
 
     def _build_table(self) -> QTableWidget:
@@ -411,35 +438,31 @@ class MainWindow(QMainWindow):
         self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
         return self._table
 
-    def _build_actions_column(self) -> QFrame:
-        column = QFrame(self)
-        column.setObjectName("card")
-        body = QVBoxLayout(column)
-        body.setContentsMargins(16, 16, 16, 16)
-        body.setSpacing(8)
-        self._scan_btn = QPushButton(i18n.t("Сканировать"), column)
+    def _build_actions_block(self, parent: QWidget) -> QWidget:
+        """Scan/Copy buttons above the plan table, progress bar under them
+        (D25, owner layout — like «Анализ» in SteadyTakes). The bar is
+        always visible; it is disabled while no process is running."""
+        block = QWidget(parent)
+        body = QVBoxLayout(block)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(6)
+        self._scan_btn = QPushButton(i18n.t("Сканировать"), block)
         self._scan_btn.clicked.connect(self._on_scan)
-        body.addWidget(self._scan_btn)
-        self._copy_btn = QPushButton(i18n.t("Копировать"), column)
+        self._copy_btn = QPushButton(i18n.t("Копировать"), block)
         self._copy_btn.setProperty("accent", True)
         self._copy_btn.clicked.connect(self._on_copy)
-        body.addWidget(self._copy_btn)
-        self._cancel_btn = QPushButton(i18n.t("Отмена"), column)
+        self._cancel_btn = QPushButton(i18n.t("Отмена"), block)
         self._cancel_btn.setVisible(False)
         self._cancel_btn.clicked.connect(self._on_cancel)
-        body.addWidget(self._cancel_btn)
-        self._report_btn = QPushButton(i18n.t("Отчёт"), column)
-        self._report_btn.clicked.connect(self._on_report)
-        body.addWidget(self._report_btn)
-        self._status = QLabel(i18n.t("Готово"), column)
+        body.addLayout(_row(self._scan_btn, self._copy_btn, self._cancel_btn, stretch_last=False))
+        self._progress = QProgressBar(block)
+        self._progress.setEnabled(False)  # visible but inactive when idle (D25)
+        body.addWidget(self._progress)
+        self._status = QLabel(i18n.t("Готово"), block)
         self._status.setObjectName("statusText")
         self._status.setWordWrap(True)
-        body.addStretch(1)
         body.addWidget(self._status)
-        self._progress = QProgressBar(column)
-        self._progress.setVisible(False)
-        body.addWidget(self._progress)
-        return column
+        return block
 
     # ---- behaviors ---------------------------------------------------------
 
@@ -526,13 +549,11 @@ class MainWindow(QMainWindow):
             return "off"
         return "resolve" if self._settings.proxy_resolve else "sub"
 
-    def _on_watcher_toggled(self, checked: bool) -> None:
-        self._settings.watch_enabled = checked
-        self._save_settings()
-        if checked:
-            self._start_watcher()
-        else:
-            self._stop_watcher()
+    def _open_about_dialog(self) -> None:
+        """«О приложении» — same dialog as in SteadyTakes (D25)."""
+        from .about_dialog import AboutDialog
+
+        AboutDialog(parent=self).exec()
 
     def _start_watcher(self) -> None:
         if self._watcher is not None and self._watcher.isRunning():
@@ -700,21 +721,19 @@ class MainWindow(QMainWindow):
         self._worker.finished.connect(lambda: self._set_busy(False))
         self._worker.start()
 
-    def _on_confirm_requested(self, card_name: str, root_str: str, files: int, total: int) -> None:
+    def _on_confirm_requested(self, card_name: str, _root_str: str, _files: int, _total: int) -> None:
         if self._worker is not None:
-            self._worker.answer_confirm(self._ask_confirm_copy(card_name, root_str, files, total))
+            self._worker.answer_confirm(self._ask_confirm_copy(card_name))
 
-    def _ask_confirm_copy(self, card_name: str, root_str: str, files: int, total: int) -> bool:
-        """D23 pre-copy confirmation (thin wrapper; tests patch this method)."""
-        body = (
-            f"{i18n.t('Скопировать с карты')} «{card_name}» {i18n.t('в корень')} «{root_str}» "
-            f"({i18n.t('подпапки по устройствам внутри')}):\n"
-            f"{files} {i18n.files_word(files)} · {i18n.format_size(total)}"
-        )
+    def _ask_confirm_copy(self, card_name: str) -> bool:
+        """D23/D25 pre-copy confirmation (thin wrapper; tests patch this).
+
+        D25 (owner): just confirm — one short question, no paths/counts
+        elaboration in the dialog."""
         answer = QMessageBox.question(
             self,
             i18n.t("Подтвердить копирование"),
-            body,
+            f"{i18n.t('Скопировать материалы с карты')} «{card_name}»?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -728,7 +747,7 @@ class MainWindow(QMainWindow):
         if total > 0:
             self._progress.setRange(0, total)
             self._progress.setValue(done)
-        self._progress.setVisible(True)
+        self._progress.setEnabled(True)
         self._status.setText(f"{i18n.format_size(done)} / {i18n.format_size(total)} · {name}")
 
     def _on_worker_ok(self, result: object) -> None:
@@ -792,7 +811,11 @@ class MainWindow(QMainWindow):
         self._copy_btn.setEnabled(not busy)
         self._cancel_btn.setVisible(busy)
         self._report_btn.setEnabled(not busy)
-        self._progress.setVisible(busy)
+        # D25: the bar stays visible; disabled (inactive) when idle.
+        self._progress.setEnabled(busy)
+        if not busy:
+            self._progress.setRange(0, 100)
+            self._progress.setValue(0)
 
     def _on_cancel(self) -> None:
         if self._worker is not None:
@@ -857,7 +880,9 @@ class MainWindow(QMainWindow):
         self._copy_proxy.setText(i18n.t("Переносить Proxy"))
         self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve Studio"))
         self._verify_hashes.setText(i18n.t("Проверять sha256 копий"))
-        self._watcher_check.setText(i18n.t("Предлагать при вставке карты"))
+        self._card_caption.setText(i18n.t("Карта памяти — откуда копировать"))
+        self._root_caption.setText(i18n.t("Корень съёмки — куда копировать"))
+        self._about_btn.setText(i18n.t("О приложении"))
         self._update_proxy_hint()
         self._root_locked_label.setText(i18n.t("Корень сессии заблокирован до перезапуска"))
         self._root_label.setText(str(self._root) if self._root else i18n.t("Корень не выбран"))

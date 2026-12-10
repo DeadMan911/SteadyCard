@@ -59,6 +59,8 @@ def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # no
     assert window._table.columnCount() == 4
     assert window._copy_btn.isEnabled()  # D23: no master switch; confirm gates copying
     assert not hasattr(window, "_master_copy")
+    assert not hasattr(window, "_watcher_check")  # D25: insert-popup offer removed
+    assert window._watcher is None  # watcher thread is not started (D25)
     assert not window._verify_hashes.isChecked()  # sha256 verify off by default (M4)
     window._verify_hashes.setChecked(True)
     assert window._settings.verify_hashes is True  # toggle persists to settings
@@ -112,19 +114,25 @@ def test_copy_declined_at_confirm(qapp, card: Path, tmp_path: Path, store) -> No
 
 
 def test_progress_bytes_updates_bar(qapp, store) -> None:  # noqa: ANN001
-    """D24: byte progress drives the determinate progress bar and status."""
+    """D24/D25: byte progress drives the bar; the bar is always visible,
+    disabled (inactive) while idle, enabled while running."""
     window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    assert not window._progress.isHidden()  # D25: visible even when idle
+    assert not window._progress.isEnabled()  # ...but inactive
     window._on_progress_bytes(50, 100, "DJI_0001.MP4")
     assert window._progress.maximum() == 100
     assert window._progress.value() == 50
-    assert not window._progress.isHidden()
+    assert window._progress.isEnabled()
     assert "50 B" in window._status.text()
+    window._set_busy(False)  # back to idle: inactive and reset
+    assert not window._progress.isEnabled()
+    assert window._progress.value() == 0
     window.close()
     i18n.set_language("system")
 
 
-def test_confirm_text_mentions_subfolders(qapp, store, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
-    """D24: the pre-copy question must not imply files land flat in the root."""
+def test_confirm_is_just_a_short_question(qapp, store, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+    """D25 (owner): the pre-copy dialog just asks — no paths/counts."""
     from PySide6.QtWidgets import QMessageBox
 
     captured: dict[str, str] = {}
@@ -135,10 +143,31 @@ def test_confirm_text_mentions_subfolders(qapp, store, monkeypatch: pytest.Monke
 
     monkeypatch.setattr(QMessageBox, "question", staticmethod(fake_question))
     window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
-    assert window._ask_confirm_copy("CARDX", "/tmp/shoot", 3, 1000) is False
-    assert "подпапки" in captured["body"]
-    assert "CARDX" in captured["body"]
-    assert "/tmp/shoot" in captured["body"]
+    assert window._ask_confirm_copy("CARDX") is False
+    assert captured["body"] == "Скопировать материалы с карты «CARDX»?"
+    window.close()
+    i18n.set_language("system")
+
+
+def test_about_dialog_shows_version_and_links(qapp, store) -> None:  # noqa: ANN001
+    """D25: «О приложении» mirrors the SteadyTakes about window."""
+    from mediaingest.app.about_dialog import AboutDialog, app_version
+    from mediaingest.app.version import __version__
+
+    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    assert window._about_btn.text() == "О приложении"
+    dialog = AboutDialog(parent=window)
+    assert dialog.windowTitle() == "О приложении"
+    from PySide6.QtWidgets import QLabel, QPushButton
+
+    texts = " ".join(lbl.text() for lbl in dialog.findChildren(QLabel))
+    assert "SteadyCard" in texts
+    assert __version__ in texts  # dev fallback version line
+    assert app_version() == __version__
+    assert "steadytakes.com" in texts
+    assert "t.me/steadytakes" in texts
+    assert dialog.findChild(QPushButton) is not None  # donate + close buttons
+    dialog.close()
     window.close()
     i18n.set_language("system")
 
