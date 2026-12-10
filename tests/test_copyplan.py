@@ -15,15 +15,15 @@ from .conftest import make_wav_bytes
 
 def test_two_serials_two_folders(dji_card) -> None:
     """Acceptance criterion: two same-model cameras with different serials
-    must land in different folders (cam_01 / cam_02)."""
+    must land in different folders (cam1 / cam2)."""
     card = dji_card()
     plan = build_plan(card)
     folders = plan.folders
     # Numbers follow first appearance in sorted path order: AUDIO < DCIM.
     assert folders == [
-        "rec_01_Unknown - 32bit - 6ch",
-        "cam_02_Pocket 4P - D-Log - 4K - 2ch",
-        "cam_03_Pocket 4P - D-Log - 4K - 2ch",
+        "rec1 unknown 32bit",
+        "cam2 pocket4p dlog 4K",
+        "cam3 pocket4p dlog 4K",
     ]
 
 
@@ -34,10 +34,10 @@ def test_copy_and_rerun_is_already_copied(dji_card, tmp_path: Path) -> None:
     summary = execute_copy(plan)
     assert len(summary.copied) == 3
     assert summary.ok
-    video_dir = root / "cam_02_Pocket 4P - D-Log - 4K - 2ch"
+    video_dir = root / "cam2 pocket4p dlog 4K"
     assert (video_dir / "DJI_0001.MP4").is_file()
-    assert (root / "cam_03_Pocket 4P - D-Log - 4K - 2ch" / "DJI_0002.MP4").is_file()
-    assert (root / "rec_01_Unknown - 32bit - 6ch" / "REC_0001.WAV").is_file()
+    assert (root / "cam3 pocket4p dlog 4K" / "DJI_0002.MP4").is_file()
+    assert (root / "rec1 unknown 32bit" / "REC_0001.WAV").is_file()
     # ledger is valid JSON and matches copied files
     ledger = json.loads((root / copyplan.LEDGER_NAME).read_text(encoding="utf-8"))
     assert len(ledger["entries"]) == 3
@@ -59,7 +59,7 @@ def test_copy_and_rerun_is_already_copied(dji_card, tmp_path: Path) -> None:
 def test_collision_never_overwrites(dji_card, tmp_path: Path) -> None:
     card = dji_card()
     root = tmp_path / "root"
-    dest_dir = root / "cam_02_Pocket 4P - D-Log - 4K - 2ch"
+    dest_dir = root / "cam2 pocket4p dlog 4K"
     dest_dir.mkdir(parents=True)
     keeper = dest_dir / "DJI_0001.MP4"
     keeper.write_bytes(b"existing bytes")
@@ -105,7 +105,7 @@ def test_copy2_preserves_mtime(dji_card, tmp_path: Path) -> None:
     root = tmp_path / "root"
     execute_copy(build_plan(card, root))
     source = card / "DCIM" / "100MEDIA" / "DJI_0001.MP4"
-    dest = root / "cam_02_Pocket 4P - D-Log - 4K - 2ch" / "DJI_0001.MP4"
+    dest = root / "cam2 pocket4p dlog 4K" / "DJI_0001.MP4"
     assert dest.stat().st_mtime_ns == source.stat().st_mtime_ns
 
 
@@ -119,7 +119,7 @@ def test_ledger_lost_duplicates_instead_of_overwrite(dji_card, tmp_path: Path) -
     assert all(e.action == "copy" for e in plan.entries)
     assert all(e.dest.name.endswith("_dup1.MP4") or e.dest.name.endswith("_dup1.WAV") for e in plan.entries)
     execute_copy(plan)
-    video_dir = root / "cam_02_Pocket 4P - D-Log - 4K - 2ch"
+    video_dir = root / "cam2 pocket4p dlog 4K"
     assert (video_dir / "DJI_0001.MP4").read_bytes() == (video_dir / "DJI_0001_dup1.MP4").read_bytes()
 
 
@@ -129,7 +129,7 @@ def test_report_lists_unknowns(dji_card, tmp_path: Path) -> None:
     root = tmp_path / "root"
     execute_copy(build_plan(card, root))
     text = (root / copyplan.REPORT_NAME).read_text(encoding="utf-8")
-    assert "cam_02_Pocket 4P - D-Log - 4K - 2ch" in text
+    assert "cam2 pocket4p dlog 4K" in text
     # audio facets without a folder slot (gamma/resolution) are not reported
     assert "у звука нет разрешения" not in text
     assert "model" in text
@@ -175,7 +175,7 @@ def test_sidecar_xml_travels_with_video(dji_card, tmp_path: Path) -> None:
         "DJI_0001M01.xml",
         "DJI_0002_001.xml",
     ]
-    assert all(e.folder.startswith("cam_") for e in sidecars)
+    assert all(e.folder.startswith("cam") for e in sidecars)
     assert all(e.action == "copy" for e in sidecars)
     summary = execute_copy(plan)
     assert summary.ok

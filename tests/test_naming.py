@@ -1,4 +1,4 @@
-"""Folder naming contract: classes, segments, numbering, grouping."""
+"""Folder naming contract v2 (D9): owner-style segments, numbering, grouping."""
 
 from __future__ import annotations
 
@@ -12,7 +12,9 @@ from mediaingest.naming import (
     MediaKind,
     assign_numbers,
     folder_name,
+    gamma_short_token,
     group_key,
+    model_token,
     plan_folders,
     resolution_class,
     sanitize_component,
@@ -20,7 +22,9 @@ from mediaingest.naming import (
 
 FX3 = DeviceKey(role="cam", vendor="Sony", model="FX3", serial="SN001")
 FX3_B = DeviceKey(role="cam", vendor="Sony", model="FX3", serial="SN002")
+A7S3 = DeviceKey(role="cam", vendor="Sony", model="ILME-A7S3", serial="SN010")
 H6 = DeviceKey(role="rec", vendor="Zoom", model="Zoom H6")
+F3 = DeviceKey(role="rec", vendor="Zoom", model="Zoom F3")
 
 
 def _video(
@@ -67,9 +71,9 @@ def _audio(
         (1080, 1920, "FullHD"),  # vertical FHD
         (1280, 720, "HD"),
         (720, 480, "SD"),
-        (None, 2160, "unknown-res"),
-        (3840, None, "unknown-res"),
-        (0, 0, "unknown-res"),
+        (None, 2160, "unknown"),
+        (3840, None, "unknown"),
+        (0, 0, "unknown"),
     ],
 )
 def test_resolution_class(width: int | None, height: int | None, expected: str) -> None:
@@ -85,19 +89,59 @@ def test_sanitize_component() -> None:
     assert sanitize_component("Zoom  H6", fallback="Unknown") == "Zoom H6"
 
 
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("S-Log3", "slog3"),
+        ("S-Log3.Cine", "slog3cine"),
+        ("S-Log2", "slog2"),
+        ("V-Log", "vlog"),
+        ("D-Log", "dlog"),
+        ("D-Log M", "dlogm"),
+        ("D-Log2", "dlog2"),
+        ("D-Cinelike", "dcinelike"),
+        ("Rec.2100 HLG", "hlg"),
+        ("PQ", "pq"),
+        ("Rec.709", "rec709"),
+        (None, "unknown"),
+        ("", "unknown"),
+        ("Some New Gamma", "somenewgamma"),  # proven but unmapped → generic slug
+    ],
+)
+def test_gamma_short_token(label: str | None, expected: str) -> None:
+    assert gamma_short_token(label) == expected
+
+
+def test_model_token() -> None:
+    assert model_token("FX3") == "fx3"
+    assert model_token("ILME-A7S3") == "ilmea7s3"
+    assert model_token("Zoom F3") == "zoomf3"
+    assert model_token(None) == "unknown"
+    assert model_token("///") == "unknown"
+
+
+# ---- D9 rendering (owner hand-style, live archive /Volumes/Sources/!2026) --
+
+
 def test_video_folder_name() -> None:
-    assert folder_name(_video(), 1) == "cam_01_FX3 - S-Log3 - 4K - 2ch"
+    assert folder_name(_video(), 1) == "cam1 fx3 slog3 4K"
+
+
+def test_video_folder_name_has_no_channels_suffix() -> None:
+    """Owner decision: channels stay in plan/ledger/report, not in the name."""
+    assert folder_name(_video(channels=4), 1) == "cam1 fx3 slog3 4K"
+    assert folder_name(_video(channels=None), 1) == "cam1 fx3 slog3 4K"
 
 
 def test_audio_folder_name_uses_bit_depth() -> None:
-    assert folder_name(_audio(), 1) == "rec_01_Zoom H6 - 32bit - 6ch"
+    assert folder_name(_audio(device=F3), 1) == "rec1 zoomf3 32bit"
 
 
-def test_unknowns_stay_unknown() -> None:
+def test_unknowns_render_as_unknown_token() -> None:
     profile = _video(gamma=None, width=None, height=None, channels=None)
-    assert folder_name(profile, 3) == "cam_03_FX3 - unknown-gamma - unknown-res - unknown-ch"
+    assert folder_name(profile, 3) == "cam3 fx3 unknown unknown"
     audio = _audio(bit_depth=None, channels=None)
-    assert folder_name(audio, 2) == "rec_02_Zoom H6 - unknown-bitdepth - unknown-ch"
+    assert folder_name(audio, 2) == "rec2 zoomh6 unknown"
 
 
 def test_unknown_kind_uses_dev_prefix() -> None:
@@ -106,7 +150,7 @@ def test_unknown_kind_uses_dev_prefix() -> None:
         device=DeviceKey(role="dev", vendor=None, model=""),
         kind=MediaKind.UNKNOWN,
     )
-    assert folder_name(profile, 1) == "dev_01_Unknown - unknown-gamma - unknown-res - unknown-ch"
+    assert folder_name(profile, 1) == "dev1 unknown unknown unknown"
 
 
 def test_numbering_follows_first_appearance() -> None:
@@ -120,19 +164,34 @@ def test_same_model_different_serials_get_different_folders() -> None:
     profiles = [_video("a.mp4"), _video("b.mp4", device=FX3_B)]
     folders = plan_folders(profiles)
     names = set(folders.values())
-    assert names == {"cam_01_FX3 - S-Log3 - 4K - 2ch", "cam_02_FX3 - S-Log3 - 4K - 2ch"}
+    assert names == {"cam1 fx3 slog3 4K", "cam2 fx3 slog3 4K"}
 
 
 def test_grouping_same_profile_same_folder() -> None:
-    profiles = [_video("a.mp4"), _video("b.mp4"), _video("c.mp4", gamma="Rec.709", width=1920, height=1080)]
+    profiles = [
+        _video("a.mp4"),
+        _video("b.mp4", device=A7S3),
+        _video("c.mp4", gamma="Rec.709", width=1920, height=1080),
+    ]
     folders = plan_folders(profiles)
-    assert len(folders) == 2
-    assert folders[group_key(profiles[0])] == "cam_01_FX3 - S-Log3 - 4K - 2ch"
-    assert folders[group_key(profiles[2])] == "cam_01_FX3 - Rec.709 - FullHD - 2ch"
+    assert len(folders) == 3
+    assert folders[group_key(profiles[0])] == "cam1 fx3 slog3 4K"
+    assert folders[group_key(profiles[1])] == "cam2 ilmea7s3 slog3 4K"
+    # same device, different profile slot → neighboring folder, same number
+    assert folders[group_key(profiles[2])] == "cam1 fx3 rec709 FullHD"
 
 
 def test_audio_grouping_by_bit_depth_and_channels() -> None:
     profiles = [_audio("a.wav"), _audio("b.wav"), _audio("c.wav", bit_depth=24)]
     folders = plan_folders(profiles)
     assert len(folders) == 2
-    assert folders[group_key(profiles[0])] == "rec_01_Zoom H6 - 32bit - 6ch"
+    assert folders[group_key(profiles[0])] == "rec1 zoomh6 32bit"
+    assert folders[group_key(profiles[2])] == "rec1 zoomh6 24bit"
+
+
+def test_different_channel_groups_render_same_name() -> None:
+    """Audio slot stays in the key; D9 renders identical names for both."""
+    profiles = [_video("a.mp4", channels=2), _video("b.mp4", channels=4)]
+    folders = plan_folders(profiles)
+    assert len(folders) == 2
+    assert folders[group_key(profiles[0])] == folders[group_key(profiles[1])]

@@ -25,9 +25,9 @@ def card(tmp_path: Path) -> Path:
 def test_scan_prints_contract_folders(card: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["scan", str(card)]) == 0
     out = capsys.readouterr().out
-    assert "cam_01_Pocket 4P - D-Log - 4K - 2ch" in out
-    assert "cam_02_Pocket 4P - D-Log - 4K - 2ch" in out
-    assert "rec_03_Unknown - 32bit - 6ch" in out
+    assert "cam1 pocket4p dlog 4K" in out
+    assert "cam2 pocket4p dlog 4K" in out
+    assert "rec3 unknown 32bit" in out
     assert "already-copied 0" in out
 
 
@@ -42,8 +42,8 @@ def test_copy_to_root_and_rerun(card: Path, tmp_path: Path, capsys: pytest.Captu
     assert main(["copy", str(card), "--root", str(root), "--yes"]) == 0
     out = capsys.readouterr().out
     assert "Скопировано 3 файл(ов)" in out
-    assert (root / "cam_01_Pocket 4P - D-Log - 4K - 2ch" / "DJI_0001.MP4").is_file()
-    assert (root / "rec_03_Unknown - 32bit - 6ch" / "REC_0001.WAV").is_file()
+    assert (root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4").is_file()
+    assert (root / "rec3 unknown 32bit" / "REC_0001.WAV").is_file()
     assert (root / "_mediaingest_ledger.json").is_file()
     assert (root / "_mediaingest_report.txt").is_file()
 
@@ -71,7 +71,7 @@ def test_scan_unknown_path_errors(capsys: pytest.CaptureFixture[str]) -> None:
 def test_scan_date_filter_only_touches_audio(card: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["scan", str(card), "--date", "2026-12-10"]) == 0
     out = capsys.readouterr().out
-    assert "cam_01_Pocket 4P - D-Log - 4K - 2ch" in out
+    assert "cam1 pocket4p dlog 4K" in out
     assert "REC_0001.WAV" in out and "[skip: дата записи 2026-12-01 ≠ 2026-12-10]" in out
 
 
@@ -82,8 +82,8 @@ def test_copy_date_filter_copies_video_skips_audio(
     assert main(["copy", str(card), "--root", str(root), "--yes", "--date", "2026-12-10"]) == 0
     out = capsys.readouterr().out
     assert "проверка размеров: OK" in out
-    assert (root / "cam_01_Pocket 4P - D-Log - 4K - 2ch" / "DJI_0001.MP4").is_file()
-    assert not (root / "rec_03_Unknown - 32bit - 6ch").exists()
+    assert (root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4").is_file()
+    assert not (root / "rec3 unknown 32bit").exists()
     report = (root / "_mediaingest_report.txt").read_text(encoding="utf-8")
     assert "не скопировано по дате: 1" in report
     assert "Проверка размеров копий: OK 2, ошибок 0" in report

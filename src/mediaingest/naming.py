@@ -1,16 +1,19 @@
 """Folder naming contract for ingested media (pure stdlib, no I/O).
 
-Folders are named from *proven* file metadata only (see
-``docs/ARCHITECTURE.md`` §3):
+Contract v2 — owner decision D9 (2026-12-10, hand-written style from the
+live archive ``/Volumes/Sources/!2026``: ``cam1 a7s3 slog3 4K``):
 
-* video: ``cam_<NN>_<model> - <gamma> - <resolution class> - <N>ch``
-* audio recorder: ``rec_<NN>_<model> - <bit depth> - <N>ch``
-* unknown source: ``dev_<NN>_<model> - unknown-gamma - unknown-res - unknown-ch``
+* video:   ``cam<N> <model> <gamma-short> <resolution class>``
+* audio:   ``rec<N> <model> <bit depth>``
+* unknown: unknown facet renders as the token ``unknown`` in its own
+  segment (never guessed); unknown media kind uses the ``dev`` prefix.
 
-``<NN>`` is the device number in order of first appearance; different
-physical devices (different serials) never share a number.  Resolution
-classes are taken by the long edge, so vertical 2160x3840 counts as 4K.
-Unknown facets stay ``unknown-*`` — never guessed from filenames.
+``<N>`` is the device number in order of first appearance, unpadded; groups
+and numbers come from the same key logic as v1 (serial identity, per-device
+folders).  Channels/bit depth stay out of video/audio names (owner decision)
+but remain in the plan, ledger and report.  Gamma tokens are lowercase short
+slugs of the vendor wording (S-Log3 → slog3); models are lowercase slugs of
+the metadata value (ILME-FX3 → ilmefx3).
 """
 
 from __future__ import annotations
@@ -27,7 +30,9 @@ __all__ = [
     "MediaKind",
     "assign_numbers",
     "folder_name",
+    "gamma_short_token",
     "group_key",
+    "model_token",
     "plan_folders",
     "resolution_class",
     "sanitize_component",
@@ -35,6 +40,7 @@ __all__ = [
 
 _ILLEGAL: Final = re.compile(r'[\\/:*?"<>|]')
 _WHITESPACE: Final = re.compile(r"\s+")
+_SLUG_STRIP: Final = re.compile(r"[^0-9a-z]+")
 
 
 class MediaKind(StrEnum):
@@ -74,9 +80,9 @@ class FileProfile:
 
 
 def resolution_class(width: int | None, height: int | None) -> str:
-    """Resolution class by the long edge: 8K / 4K / FullHD / HD / SD."""
+    """Resolution class by the long edge: 8K / 4K / FullHD / HD / SD / unknown."""
     if not width or not height:
-        return "unknown-res"
+        return "unknown"
     long_edge = max(width, height)
     if long_edge >= 7680:
         return "8K"
@@ -97,41 +103,75 @@ def sanitize_component(text: str | None, *, fallback: str) -> str:
     return cleaned or fallback
 
 
-def _model_label(device: DeviceKey) -> str:
-    return sanitize_component(device.model, fallback="Unknown")
+def _slug(text: str | None) -> str:
+    """Lowercase alphanumeric slug (``ILME-FX3`` → ``ilmefx3``)."""
+    if not text:
+        return ""
+    return _SLUG_STRIP.sub("", text.lower())
 
 
-def _gamma_label(profile: FileProfile) -> str:
-    return sanitize_component(profile.gamma_label, fallback="unknown-gamma")
+def gamma_short_token(label: str | None) -> str:
+    """Short lowercase gamma token: vendor wording → owner-style slug.
+
+    Proven mappings live in ``_GAMMA_SHORT`` (S-Log3 → slog3, D-Log → dlog,
+    Rec.2100 HLG → hlg, …); any other proven vendor label slugs generically.
+    No label → ``unknown`` (never guessed from filenames).
+    """
+    if not label:
+        return "unknown"
+    short = _GAMMA_SHORT.get(label.strip())
+    if short:
+        return short
+    return _slug(label) or "unknown"
 
 
-def _audio_label(profile: FileProfile) -> str:
-    if profile.audio_channels is None:
-        return "unknown-ch"
-    return f"{profile.audio_channels}ch"
+_GAMMA_SHORT: Final[dict[str, str]] = {
+    "S-Log3.Cine": "slog3cine",
+    "S-Log3": "slog3",
+    "S-Log2": "slog2",
+    "V-Log": "vlog",
+    "D-Log": "dlog",
+    "D-Log M": "dlogm",
+    "D-Log2": "dlog2",
+    "D-Cinelike": "dcinelike",
+    "Rec.2100 HLG": "hlg",
+    "PQ": "pq",
+    "Rec.709": "rec709",
+}
 
 
-def _bit_depth_label(profile: FileProfile) -> str:
-    if profile.audio_bit_depth is None:
-        return "unknown-bitdepth"
-    return f"{profile.audio_bit_depth}bit"
+def model_token(model: str | None) -> str:
+    """Short lowercase model token from metadata (``Pocket 4P`` → ``pocket4p``)."""
+    return _slug(model) or "unknown"
 
 
 def folder_name(profile: FileProfile, number: int) -> str:
     """Folder name for one file's group; ``number`` is the device number."""
-    model = _model_label(profile.device)
-    nn = f"{number:02d}"
+    n = str(number)
+    model = model_token(profile.device.model)
     if profile.kind is MediaKind.AUDIO:
-        return f"rec_{nn}_{model} - {_bit_depth_label(profile)} - {_audio_label(profile)}"
+        bit = f"{profile.audio_bit_depth}bit" if profile.audio_bit_depth else "unknown"
+        return f"rec{n} {model} {bit}"
     prefix = "cam" if profile.kind is MediaKind.VIDEO else "dev"
-    return f"{prefix}_{nn}_{model} - {_gamma_label(profile)} - {profile.resolution} - {_audio_label(profile)}"
+    return f"{prefix}{n} {model} {gamma_short_token(profile.gamma_label)} {profile.resolution}"
 
 
 def group_key(profile: FileProfile) -> tuple[DeviceKey, str, str, str]:
-    """Files sharing this key land in one folder (device, profile slot, res, audio)."""
+    """Files sharing this key land in one folder (device, profile slot, res, audio).
+
+    Grouping logic is unchanged from v1: the audio slot keeps files with
+    different channel layouts apart even though the rendered name (owner
+    decision D9) no longer shows channels — they simply share a folder.
+    """
     if profile.kind is MediaKind.AUDIO:
-        return (profile.device, _bit_depth_label(profile), "", _audio_label(profile))
-    return (profile.device, _gamma_label(profile), profile.resolution, _audio_label(profile))
+        bit = f"{profile.audio_bit_depth}bit" if profile.audio_bit_depth else "unknown"
+        return (profile.device, "", bit, "")
+    return (
+        profile.device,
+        profile.gamma_label or "unknown",
+        profile.resolution,
+        str(profile.audio_channels) if profile.audio_channels else "unknown",
+    )
 
 
 def assign_numbers(profiles: list[FileProfile]) -> dict[DeviceKey, int]:

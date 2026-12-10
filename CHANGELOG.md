@@ -18,6 +18,23 @@ versions match GitHub releases (tags). Every release updates this file.
 
 #### RU
 
+- **Формат папок D9 (решение владельца):** под его ручной стиль из живого
+  архива — `cam1 a7s3 slog3 4K`, `rec1 f3 32bit`; сегменты через пробел,
+  номер без паддинга, gamma-коротко слагами (S-Log3 → slog3), модель слагом,
+  каналы/битность не в имени (они в плане/ledger/отчёте); пост-обработка
+  аудио (Mic/Sum/RX/Processed) вне зоны MediaIngest (D10).
+
+#### EN
+
+- **Folder format D9 (owner decision):** matches the owner's hand-written
+  style from the live archive — `cam1 a7s3 slog3 4K`, `rec1 f3 32bit`;
+  space-separated segments, unpadded numbers, lowercase gamma slugs
+  (S-Log3 → slog3), model slugs, no channels/bit-depth in the name (they
+  live in plan/ledger/report); audio post-processing (Mic/Sum/RX/Processed)
+  is out of MediaIngest scope (D10).
+
+#### RU (ядро)
+
 - **Vendor-детект метаданных:** 11 модулей `detect/*` синхронизированы из
   `resolve-color-setup` (provenance-заголовки, `tools/sync_core.py --check` чист).
 - **Проба файлов по-настоящему** (`headers.probe_file`): gamma/primaries —
