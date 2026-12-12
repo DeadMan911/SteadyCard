@@ -4,6 +4,33 @@
 > Стартовая сессия читает этот файл третьим — после `ARCHITECTURE.md` и
 > `PROMPT.md`.
 
+## 2026-12-12 — расширение модельного ряда (D47, D48)
+
+- Прочитаны read-only NFS-архивы владельца (`/Volumes/Sources`,
+  `/Volumes/Sources-1`): 52 475 медиафайлов; выборочно — ExifTool/ffprobe по
+  2 559 и живые `probe_file`. Ничего не изменялось.
+- Реализовано и проверено живьём: Sony без sidecar (NRT XML в клипе —
+  a6500/a7 III/a7S III), Apple iPhone (QuickTime `make/model`, нативно и
+  Blackmagic Cam), DJI Mavic 3 (`djmd` + `©too`), Insta360 X4/GO 3S
+  (ExtraInfo v3, indexed + sequential), Panasonic `HD` → Rec.709.
+- Apple Log / Apple Log 2 — по `colr`-тегам (9-2-9 / 2-2-9) с гейтом по
+  ключам Apple (`detect_ext/apple.py`); живьём Blackmagic Cam на iPhone 17 Pro
+  даёт `Apple Log 2`.
+- Sony `ex-cine4` → `Cine4` (решение владельца); рекордеры — identity только из
+  `bext`/iXML, иначе honest unknown.
+- `.insv` с двумя квадратными видеотреками = 360-пара → 8K (как `.OSV`, D19).
+  `insta360` переведён в READY (structure-only; gamma unknown).
+- Гейты: 185 тестов, ruff/format/mypy чисто.
+- Открыто: Canon/Nikon/Fujifilm/GoPro и кинокамеры — нет образцов;
+  DJI Mic/Tascam DR-40 — нет bext/iXML.
+- Отчёт: `reports/NAS-CAMERA-EXPANSION-2026-12-12.md`.
+- **Политика контента (владелец, 2026-12-12):** медиа для распространения
+  живёт вне репозитория —
+  `/Volumes/UserData/deadman911/Development/Content/steadycard/<source>/<YYYY-MM-DD>/`
+  (+ `assets/`, `_work/`). В репозитории остаются только ресурсы продукта
+  (`src/mediaingest/resources/`) и скриншоты README (`screenshots/`).
+  Существующий контент уже вынесен (youtube/2026-12-11, `_work`).
+
 ## Состояние на 2026-12-10 (M2 завершён, ожидает приёмки владельца)
 
 ### Решения владельца (2026-12-10, приёмка M1)

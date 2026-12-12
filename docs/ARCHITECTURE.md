@@ -99,8 +99,8 @@ MediaIngest — macOS-приложение выгрузки карт памят�
 
 | Поле | Источник (T1, доказуемо) | Fallback |
 |---|---|---|
-| gamma/primaries | vendor-детект ColorSetup (Sony NRT XML, Panasonic P2 XML, DJI keys/djmd, BRAW slate, colr/CICP) | `unknown-gamma` + причина |
-| модель, серийник | `qtmeta` ключи `moov/meta` и вендорские ключи (где есть; напр., DJI `LensType` рядом с моделью в keys) | `Unknown` + причина |
+| gamma/primaries | vendor-детект ColorSetup (Sony NRT XML, Panasonic P2 XML, DJI keys/djmd, BRAW slate, colr/CICP); Apple Log/Log 2 — `colr` 9-2-9 / 2-2-9 при наличии Apple-ключей (`detect_ext/apple.py`) | `unknown-gamma` + причина |
+| модель, серийник | `qtmeta` ключи `moov/meta` и вендорские ключи (где есть; напр., DJI `CameraModel`/`CameraSerialNumber`); Apple `com.apple.quicktime.make/model`; Sony in-file NRT XML `<Device>`; DJI `djmd` (+ `©too` product fallback); Insta360 ExtraInfo v3 record 1 | `Unknown` + причина |
 | разрешение | заголовок видеотрека (`tkhd`/визуальный sample entry) box-парсером | `unknown-res` |
 | аудиоканалы / битность | заголовок аудиотрека (`mp4a`/аналоги), для аудио — WAV/BWF `fmt `-chunk | `unknown-ch` / `unknown-bitdepth` |
 | вид медиа (video/audio) | тип трека в контейнере; для автономных файлов — сам контейнер (WAV/BWF = аудио) | `dev` + `unknown`-сегменты |
@@ -282,10 +282,13 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
     (github.com/gopro/gpmf-spec, Apache-2.0): GPMF-трек `gpmd`, поле
     `DVNM` = имя устройства (structure-only: vendor + модель, gamma
     честно unknown до живого образца);
-  - **Nikon, Insta360, Canon, Fujifilm** — статус «нужен образец»:
+  - **Nikon, Canon, Fujifilm** — статус «нужен образец»:
     чекбоксы видны и отключены, детект включится после живого файла;
-    `.insv`/`.insp` (Insta360) распознаются как видео-контейнеры
-    (структурно), идентичность — честный unknown.
+  - **Insta360** — с 2026-12-12 READY (см. D47): INSV ExtraInfo v3
+    (community-спека OpenSpeleo/insta360-rs + живой X4/Go 3S), только
+    идентичность (vendor/модель/серийник) и разрешение; gamma честно
+    unknown;
+    `.insv`/`.insp` распознаются как видео-контейнеры.
   Тесты: 104; GUI-скриншот обновлён (reports/gui/m2_window.png).
 - D21 (решение владельца, 2026-12-10): донат-предложение при закрытии окна
   (немодально, на языке приложения, ссылка Продамус, флаг «я уже поддержал»
@@ -623,6 +626,63 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
   не затронут), иначе — дата изменения файла на карте (тоже только
   показ; на фильтрацию/ledger/имена не влияет). Живьём на карте F3:
   даты bext `2026-11-20`/`2026-11-21`.
+- D47 (расширение модельного ряда по архиву, 2026-12-12): владелец —
+  проверить два read-only NFS-архива (`/Volumes/Sources`,
+  `/Volumes/Sources-1`, 52 475 медиафайлов) и включить всё, что доказуемо
+  читается без угадывания. Реализовано (живые образцы, read-only):
+  1. **Sony без sidecar**: NRT XML лежит в самом клипе
+     (`<Device manufacturer modelName serialNo/>` в последних ~2 КБ);
+     a6500 `ILCE-6500`, a7 III `ILCE-7M3`, a7S III `ILCE-7SM3` теперь
+     читаются из архива (раньше — `Unknown`). Серийник 0xFFFFFFFF —
+     placeholder; если в клипе есть KLV-пара «модель серийник», она
+     подхватывается (D41). Код: `_read_sony_nrt_identity`.
+  2. **Apple iPhone**: официальные QuickTime-ключи
+     `com.apple.quicktime.make/model` (Apple Developer: QuickTime Metadata
+     Keys). Нативно: `make=Apple`, `model=iPhone 17 Pro`; Blackmagic Cam:
+     `model=Apple iPhone 17 Pro 100mm` — суффикс линзы снимается, оба
+     приложения группируются как одно тело. Серийника в ключах нет (D2).
+  3. **DJI-дрон без mdta**: у Mavic 3 нет `com.dji.camera.*`, но `djmd`
+     доказывает DJI, а классический `©too` = `DJIMavic3` даёт продукт.
+     `©too` — только fallback при уже доказанном `djmd` и только со
+     значением `DJI…`; иначе это строка энкодера, не модель.
+  4. **Insta360**: INSV ExtraInfo v3 (community-документ
+     OpenSpeleo/insta360-rs `docs/INSV_FORMAT.md`; MIT), запись 1
+     (protobuf) = field 1 serial, 2 camera name, 3 firmware. Живьём X4:
+     `Insta360 X4` / `IBMEA24035SMUE`; Go 3S `.mp4` — sequential-вариант
+     (без directory) — `Insta360 GO 3S`. Семейство переведено в READY
+     (structure-only, gamma unknown). Код: `detect_ext/insta360.py`.
+  5. **Insta360 360-геометрия**: `.insv` с двумя квадратными видеотреками
+     (3840×3840) = пара линз → сшитый кадр 2:1 (7680×3840, класс 8K) — то
+     же правило D19, что для `.OSV`; одиночный трек не удваивается.
+  6. **Panasonic P2 `CaptureGamma=HD`** (живой GH7, 4K50p 10-bit H.265)
+     идёт в паре с `CaptureGamut=BT.709` → это стандартный Rec.709, а не
+     отдельный профиль: `cam1 gh7 hd 4K` стал `cam1 gh7 rec709 4K`.
+  Осталось NEEDS_SAMPLE: Canon, Nikon, Fujifilm, GoPro (спека есть,
+  живого образца нет), ARRI/RED/ZCAM/Sigma/Leica/Xiaomi/Samsung/Pixel —
+  в архиве живых файлов нет. DJI Air 2s / Mavic 2 Pro / Mini 3 Pro в
+  архиве — ремуксы Lavf без метаданных; DJI Mic 1/2/3 и Tascam DR-40 WAV —
+  без bext/iXML, identity честно unknown. Тестов: 179.
+- D48 (Apple Log, Sony Cine4, рекордеры — решения владельца, 2026-12-12):
+  1. **Apple Log / Apple Log 2** читаются по `colr`-тегам, а не по имени:
+     Apple Log = BT.2020 primaries + unspecified transfer + BT.2020 matrix
+     (9-2-9; Apple `AVCaptureColorSpace.appleLog` и отчёт FCP на Apple
+     Community 2023-11-27), Apple Log 2 = primaries/transfer отсутствуют,
+     matrix BT.2020 (2-2-9; CoreVideo `kCVImageBufferLogTransferFunctionKey`
+     прямо перечисляет этот набор). Живьём: Blackmagic Cam на iPhone 17 Pro
+     пишет 2-2-9 (`cam1 iphone17pro applelog2 4K`), тот же app в Rec.709 —
+     1-1-1, нативный HLG — 9-18-9. Гейт: логируется только файл с
+     собственными ключами Apple (`com.apple.quicktime.model` /
+     `com.apple.proapps.manufacturer=Apple Inc.`), потому что голый 9-2-9 —
+     ещё и типовой экспортный тег Resolve «Rec.2020, transfer undefined».
+     Код: `detect_ext/apple.py`.
+  2. **Sony `ex-cine4` → `Cine4`** (решение владельца): в папке и в
+     интерфейсе человекочитаемый профиль, токен `cine4` (`a7 III`/`a7S III`
+     перестали быть `excine4`). Маппинг в `_GAMMA_LABELS`.
+  3. **Рекордеры — общее правило**: идентичность только из `bext`
+     (EBU Tech 3285) / `iXML`; нет их — `Unknown` + причина, эвристика по
+     имени файла запрещена. Tascam DR-40 и DJI Mic 1/2/3 остаются
+     `Unknown` осознанно (подтверждено тестом).
+  Тестов: 185.
 
 Живые находки (карта Panasonic GH7 `/Volumes/LUMIX`, read-only, 2026-12-10):
 

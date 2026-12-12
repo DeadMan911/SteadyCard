@@ -6,6 +6,25 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ## [Unreleased / В разработке]
 
+### Добавлено / Added
+
+- **RU (D48):** Apple Log / Apple Log 2 определяются по `colr`-тегам
+  (9-2-9 / 2-2-9) при наличии ключей Apple — `Apple Log 2` у Blackmagic Cam на
+  iPhone 17 Pro; Sony `ex-cine4` показывается как `Cine4`; рекордеры —
+  identity только из `bext`/iXML.
+- **RU (D47):** расширение модельного ряда по живым NFS-архивам: Sony без
+  sidecar (NRT XML в клипе), Apple iPhone (QuickTime `make/model`), DJI-дрон
+  (`djmd` + `©too`), Insta360 X4/GO 3S (ExtraInfo v3), Panasonic `HD` →
+  Rec.709; `.insv` 360-пара → 8K. Отчёт: `reports/NAS-CAMERA-EXPANSION-2026-12-12.md`.
+- **EN (D48):** Apple Log / Apple Log 2 are read from `colr` tags
+  (9-2-9 / 2-2-9) when Apple identity keys are present — `Apple Log 2` on the
+  iPhone 17 Pro Blackmagic Cam clips; Sony `ex-cine4` renders as `Cine4`;
+  recorder identity comes only from `bext`/iXML.
+- **EN (D47):** camera-line expansion from live NFS archives: Sony without a
+  sidecar (in-file NRT XML), Apple iPhone (QuickTime `make/model`), DJI drones
+  (`djmd` + `©too`), Insta360 X4/GO 3S (ExtraInfo v3), Panasonic `HD` →
+  Rec.709; `.insv` lens pair → 8K.
+
 ### Планируется / Planned
 
 - **M3 (вотчер карт):** обнаружение вставленных карт памяти (SD/CFexpress/…), исключение SSD, очередь диалогов по картам.
