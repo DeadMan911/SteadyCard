@@ -42,7 +42,7 @@ def _quicktime_meta(names: list[str], values: list[str]) -> bytes:
     return _box(b"meta", _hdlr(b"mdta") + _keys(names) + _ilst(values))
 
 
-def _video_trak(width: int, height: int) -> bytes:
+def _video_trak(width: int, height: int, colr: tuple[int, int, int] | None = None) -> bytes:
     """Video track: tkhd (display dims) + stsd/hvc1 (encoded dims)."""
     tkhd_v0 = (
         struct.pack(">BBBB", 0, 0, 0, 7)
@@ -52,6 +52,9 @@ def _video_trak(width: int, height: int) -> bytes:
         + struct.pack(">II", width * 65536, height * 65536)
     )
     entry_body = b"\x00" * 6 + b"\x00\x01" + b"\x00" * 16 + struct.pack(">HH", width, height) + b"\x00" * 50
+    if colr is not None:
+        # nclx colour tags (primaries, transfer, matrix) — live iPhone layout.
+        entry_body += _box(b"colr", b"nclx" + struct.pack(">HHH", *colr) + b"\x00")
     stsd = _box(b"stsd", b"\x00" * 4 + struct.pack(">I", 1) + _box(b"hvc1", entry_body))
     stbl = _box(b"stbl", stsd)
     mdia = _box(b"mdia", _box(b"tkhd", tkhd_v0) + _hdlr(b"vide") + _box(b"minf", stbl))
@@ -137,25 +140,21 @@ def make_braw_bytes(*, camera_type: str = "Blackmagic Pocket Cinema Camera 4K") 
 
 def make_djmd_bytes(
     *,
-    device_name: str = "DJI Osmo Nano",
+    device_name: str | None = "DJI Osmo Nano",
     serial: str = "A27ZN8M00CCCQP",
     mode: int = 19,
 ) -> bytes:
     """djmd protobuf sample with identity fields (live-verified layout, 2026-12-10):
     ProductMeta(1).device(1).{5=serial, 10=device name} + ProductMeta(2) stream
-    color_mode (canon gamma path)."""
+    color_mode (canon gamma path).  ``device_name=None`` models drone clips
+    whose djmd has no field 10 (Mavic 3) — identity then comes from ``©too``."""
 
     def _tag(field: int, wire: int) -> bytes:
         return bytes([(field << 3) | wire])
 
-    device = (
-        _tag(5, 2)
-        + bytes([len(serial)])
-        + serial.encode()
-        + _tag(10, 2)
-        + bytes([len(device_name)])
-        + device_name.encode()
-    )
+    device = _tag(5, 2) + bytes([len(serial)]) + serial.encode()
+    if device_name is not None:
+        device += _tag(10, 2) + bytes([len(device_name)]) + device_name.encode()
     inner = _tag(1, 2) + bytes([len(device)]) + device
     color_mode = _tag(1, 0) + bytes([mode])
     stream = _tag(4, 2) + bytes([len(color_mode)]) + color_mode
@@ -163,7 +162,16 @@ def make_djmd_bytes(
     return product
 
 
-def make_djmd_mp4_bytes(sample: bytes) -> bytes:
+def _too_meta(value: str) -> bytes:
+    """Classic QuickTime ``©too`` under ``udta/meta/ilst`` (live DJI layout)."""
+    data = _box(b"data", struct.pack(">II", 1, 0) + value.encode())
+    too = _box(b"\xa9too", data)
+    ilst = _box(b"ilst", too)
+    meta = _box(b"meta", b"\x00" * 4 + _hdlr(b"mdir") + ilst)
+    return _box(b"udta", meta)
+
+
+def make_djmd_mp4_bytes(sample: bytes, *, product_name: str | None = None) -> bytes:
     """DJI MP4 with a ``djmd`` sample-description track (sibling live layout)."""
     stsd_entry = _box(b"djmd", b"\x00" * 6 + b"\x00\x01" + b"\x00" * 70)
     stsd = _box(b"stsd", b"\x00" * 4 + struct.pack(">I", 1) + stsd_entry)
@@ -179,8 +187,97 @@ def make_djmd_mp4_bytes(sample: bytes) -> bytes:
     stco = _box(b"stco", b"\x00" * 4 + struct.pack(">II", 1, sample_offset))
     stbl = _box(b"stbl", stsd + stsz + stco)
     djmd_trak = _box(b"trak", _box(b"mdia", _box(b"minf", stbl)))
-    moov = _box(b"moov", djmd_trak)
+    children = djmd_trak
+    if product_name is not None:
+        children += _too_meta(product_name)
+    moov = _box(b"moov", children)
     return body_head + moov
+
+
+def make_sony_nrt_mp4_bytes(
+    *,
+    model: str = "ILCE-7M3",
+    vendor: str = "Sony",
+    serial: str = "4294967295",
+    klv: bytes = b"",
+    gamma: str | None = None,
+) -> bytes:
+    """Plain MP4 + the in-file NRT XML tail Sony appends to every clip.
+
+    Live-verified 2026-12-12: a6500/a7 III/a7S III archive clips have no M01
+    sidecar, but the clip itself ends with ``<NonRealTimeMeta>…<Device …/>``.
+    """
+    item = f'<Item name="CaptureGammaEquation" value="{gamma}"/>'.encode() if gamma is not None else b""
+    xml = (
+        b'<?xml version="1.0"?><NonRealTimeMeta>'
+        + f'<Device manufacturer="{vendor}" modelName="{model}" serialNo="{serial}"/>'.encode()
+        + item
+        + b"</NonRealTimeMeta>"
+    )
+    return make_plain_mp4_bytes() + klv + _box(b"meta", b"\x00" * 4 + xml)
+
+
+def make_apple_mov_bytes(
+    *,
+    model: str = "iPhone 17 Pro",
+    make: str | None = "Apple",
+    software: str = "27.0",
+    colr: tuple[int, int, int] | None = None,
+) -> bytes:
+    """QuickTime meta keys Apple writes (official QuickTime metadata keys).
+
+    Native Camera: ``make=Apple``, ``model=iPhone 17 Pro``.  Blackmagic Cam:
+    no make, ``model=Apple iPhone 17 Pro 100mm``.  Live-verified 2026-12-12.
+    ``colr`` adds the nclx (primaries, transfer, matrix) triple.
+    """
+    names = ["com.apple.quicktime.model", "com.apple.quicktime.software"]
+    values = [model, software]
+    if make is not None:
+        names.append("com.apple.quicktime.make")
+        values.append(make)
+    meta = _quicktime_meta(names, values)
+    body = _box(b"ftyp", b"qt  ") + _box(b"mdat", b"\x00" * 16)
+    return body + _box(b"moov", _video_trak(3840, 2160, colr) + _box(b"udta", meta))
+
+
+_INSTA360_SIGNATURE = b"8db42d694ccc418790edff439fe026bf"
+
+
+def _proto_str(field: int, value: str) -> bytes:
+    raw = value.encode()
+    if len(raw) >= 128:
+        raise ValueError("test values stay in the single-byte varint range")
+    return bytes([(field << 3) | 2, len(raw)]) + raw
+
+
+def make_insta360_v3_bytes(
+    *,
+    model: str = "Insta360 X4",
+    serial: str = "IBMEA24035SMUE",
+    firmware: str = "v1.2.31_build1",
+    width: int = 3840,
+    height: int = 3840,
+    video_tracks: int = 2,
+    sequential: bool = False,
+) -> bytes:
+    """INSV with the V3 ExtraInfo tail: record 1 (protobuf) + directory.
+
+    Structure per OpenSpeleo/insta360-rs ``docs/INSV_FORMAT.md``; live-verified
+    on the owner's X4 clip (indexed) and Go 3S .mp4 (sequential), 2026-12-12.
+    """
+    metadata = _proto_str(1, serial) + _proto_str(2, model) + _proto_str(3, firmware)
+    record = metadata + struct.pack("<BBI", 1, 1, len(metadata))
+    tracks = b"".join(_video_trak(width, height) for _ in range(video_tracks))
+    base = _box(b"ftyp", b"isom") + _box(b"mdat", b"\x00" * 16) + _box(b"moov", tracks)
+    if sequential:
+        extra = len(record) + 72
+        terminal = b"\x00" * 32 + struct.pack("<II", extra, 3) + _INSTA360_SIGNATURE
+        return base + record + terminal
+    directory = struct.pack("<BBII", 1, 1, len(metadata), 0)
+    directory_footer = struct.pack("<BBI", 0, 0, len(directory))
+    extra = len(record) + len(directory) + len(directory_footer) + 72
+    terminal = b"\x00" * 32 + struct.pack("<II", extra, 3) + _INSTA360_SIGNATURE
+    return base + record + directory + directory_footer + terminal
 
 
 def make_gopro_mov_bytes(*, device_name: str = "HERO13 Black", device_id: str | None = None) -> bytes:

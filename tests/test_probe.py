@@ -9,13 +9,16 @@ from mediaingest.headers import probe_file
 from mediaingest.naming import MediaKind
 
 from .conftest import (
+    make_apple_mov_bytes,
     make_braw_bytes,
     make_dji_mp4_bytes,
     make_djmd_bytes,
     make_djmd_mp4_bytes,
     make_gopro_mov_bytes,
+    make_insta360_v3_bytes,
     make_mp4_with_mvhd_creation,
     make_plain_mp4_bytes,
+    make_sony_nrt_mp4_bytes,
     make_wav_bytes,
 )
 
@@ -418,3 +421,225 @@ def test_gopro_dvid_body_serial(tmp_path: Path) -> None:
     result = probe_file(path)
     assert result.profile.device.vendor == "GoPro"
     assert result.profile.device.serial == "C3456789012345"
+
+
+def test_sony_nrt_identity_from_infile_xml(tmp_path: Path) -> None:
+    """D47: archive clips carry the NRT XML inside the file, so the model is
+    readable even when the M01 sidecar was not copied.  Live-verified
+    2026-12-12 on a6500/a7 III/a7S III clips (serial stays the placeholder)."""
+    path = tmp_path / "C0001.MP4"
+    path.write_bytes(make_sony_nrt_mp4_bytes(model="ILCE-6500"))
+    result = probe_file(path)
+    assert result.profile.device.vendor == "Sony"
+    assert result.profile.device.model == "ILCE-6500"
+    assert result.profile.device.serial is None
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 ilce6500 unknown FullHD"
+
+
+def test_sony_nrt_model_plus_klv_serial(tmp_path: Path) -> None:
+    """D47: when the KLV pair is present, the in-file NRT model is paired
+    with the real body serial (same rule as D41)."""
+    path = tmp_path / "C0003.MP4"
+    path.write_bytes(make_sony_nrt_mp4_bytes(model="ILME-FX30", klv=b"ILME-FX30 7654321\x00"))
+    result = probe_file(path)
+    assert result.profile.device.model == "ILME-FX30"
+    assert result.profile.device.serial == "7654321"
+
+
+def test_apple_identity_native_and_blackmagic_app(tmp_path: Path) -> None:
+    """D47: official QuickTime keys ``make``/``model`` name the iPhone.
+
+    Live-verified 2026-12-12: native Camera writes ``make=Apple`` and
+    ``model=iPhone 17 Pro``; Blackmagic Cam writes no make but
+    ``model=Apple iPhone 17 Pro 100mm`` (lens suffix).  Both are one body.
+    """
+    native = tmp_path / "IMG_9958.MOV"
+    native.write_bytes(make_apple_mov_bytes())
+    native_result = probe_file(native)
+    assert native_result.profile.device.vendor == "Apple"
+    assert native_result.profile.device.model == "iPhone 17 Pro"
+
+    bmd = tmp_path / "I001_C020.mov"
+    bmd.write_bytes(
+        make_apple_mov_bytes(model="Apple iPhone 17 Pro 100mm", make=None, software="Blackmagic Cam 3.3")
+    )
+    bmd_result = probe_file(bmd)
+    assert bmd_result.profile.device.vendor == "Apple"
+    assert bmd_result.profile.device.model == "iPhone 17 Pro"  # lens suffix stripped
+    assert bmd_result.profile.device == native_result.profile.device
+
+
+def test_dji_drone_identity_from_udta_too(tmp_path: Path) -> None:
+    """D47: Mavic 3-style clips have no mdta keys; ``djmd`` proves DJI and
+    ``©too`` («DJIMavic3») names the product (live-verified 2026-12-12)."""
+    path = tmp_path / "DJI_0901.MOV"
+    path.write_bytes(make_djmd_mp4_bytes(make_djmd_bytes(device_name=None), product_name="DJIMavic3"))
+    result = probe_file(path)
+    assert result.profile.device.vendor == "DJI"
+    assert result.profile.device.model == "DJIMavic3"
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 mavic3 dlogm unknown"
+
+
+def test_dji_udta_too_is_ignored_without_djmd(tmp_path: Path) -> None:
+    """``©too`` is an encoder atom — never a model on its own."""
+    path = tmp_path / "C0001.MP4"
+    path.write_bytes(make_plain_mp4_bytes() + b"\xa9too")
+    result = probe_file(path)
+    assert result.profile.device.vendor is None
+    assert result.profile.device.model == "Unknown"
+
+
+def test_insta360_insv_identity_and_stitched_resolution(tmp_path: Path) -> None:
+    """D47: INSV ExtraInfo v3 record 1 names the camera and carries the body
+    serial (community spec + live X4 sample 2026-12-12).  Two square lens
+    tracks stitch to 2:1 → 8K, same rule as D19 for .OSV."""
+    path = tmp_path / "VID_20241004_093028_00_001.insv"
+    path.write_bytes(make_insta360_v3_bytes())
+    result = probe_file(path)
+    assert result.profile.device.vendor == "Insta360"
+    assert result.profile.device.model == "Insta360 X4"
+    assert result.profile.device.serial == "IBMEA24035SMUE"
+    assert result.profile.gamma_label is None  # no proven colour field yet
+    assert (result.profile.width, result.profile.height) == (7680, 3840)
+    assert result.profile.resolution == "8K"
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 x4 unknown 8K"
+
+
+def test_insta360_single_track_keeps_geometry(tmp_path: Path) -> None:
+    """A single-lens INSV is not a 360 lens pair — no width doubling."""
+    path = tmp_path / "VID_20241004_093028_10_001.insv"
+    path.write_bytes(make_insta360_v3_bytes(video_tracks=1))
+    result = probe_file(path)
+    assert result.profile.device.model == "Insta360 X4"
+    assert (result.profile.width, result.profile.height) == (3840, 3840)
+    assert result.profile.resolution == "4K"
+
+
+def test_insta360_sequential_tail_from_go3s_mp4(tmp_path: Path) -> None:
+    """D47: Go 3S .mp4 writes sequential V3 (no directory) — walk the record
+    chain backwards; 16:9 stays 4K, the model token is ``go3s``."""
+    path = tmp_path / "VID_20250927_173113_00_015.mp4"
+    path.write_bytes(
+        make_insta360_v3_bytes(
+            model="Insta360 GO 3S",
+            serial="IBMEA24035SMUE",
+            firmware="v8.4.56_build1",
+            width=3840,
+            height=2160,
+            sequential=True,
+        )
+    )
+    result = probe_file(path)
+    assert result.profile.device.vendor == "Insta360"
+    assert result.profile.device.model == "Insta360 GO 3S"
+    assert (result.profile.width, result.profile.height) == (3840, 2160)
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 go3s unknown 4K"
+
+
+def test_insta360_plain_mp4_is_not_claimed(tmp_path: Path) -> None:
+    """A file without the V3 tail stays honestly unknown (no suffix guessing)."""
+    path = tmp_path / "VID_20260906_120000_00_001.insv"
+    path.write_bytes(make_plain_mp4_bytes())
+    result = probe_file(path)
+    assert result.profile.device.vendor is None
+    assert result.profile.device.model == "Unknown"
+
+
+def test_panasonic_hd_gamma_is_rec709(tmp_path: Path) -> None:
+    """D47: P2 XML writes standard gamma as ``HD`` (paired with BT.709 on the
+    live GH7 clip) — map it to Rec.709, not the raw slug."""
+    from .conftest import _box
+
+    xml = (
+        b'<?xml version="1.0"?><ClipMain xmlns="urn:schemas-Professional-Plug-in:Semi-Pro:'
+        b'ClipMetadata:v1.0"><ClipContent><ClipMetadata><Device>'
+        b"<Manufacturer>Panasonic</Manufacturer><ModelName>DC-GH7</ModelName>"
+        b"</Device><Shoot><CaptureGamma>HD</CaptureGamma><CaptureGamut>BT.709</CaptureGamut>"
+        b"</Shoot></ClipMetadata></ClipContent></ClipMain>"
+    )
+    path = tmp_path / "P1000173.MP4"
+    path.write_bytes(_box(b"meta", b"\x00" * 4 + _box(b"xml ", xml)))
+    result = probe_file(path)
+    assert result.profile.device.model == "DC-GH7"
+    assert result.profile.gamma_label == "Rec.709"
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 gh7 rec709 unknown"
+
+
+def test_apple_log_gamma_from_colr_attachment(tmp_path: Path) -> None:
+    """D48: Apple Log uses BT.2020 primaries with an unspecified transfer and
+    a BT.2020 matrix (9-2-9) — the tag Apple's own docs and the FCP inspector
+    report.  Live-verified 2026-12-12 on the owner's iPhone 17 Pro clips."""
+    path = tmp_path / "IMG_9001.MOV"
+    path.write_bytes(make_apple_mov_bytes(colr=(9, 2, 9)))
+    result = probe_file(path)
+    assert result.profile.gamma_label == "Apple Log"
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 iphone17pro applelog 4K"
+
+
+def test_apple_log2_gamma_from_colr_attachment(tmp_path: Path) -> None:
+    """D48: Apple Log 2 sets primaries and transfer absent and the matrix to
+    BT.2020 (2-2-9) — live Blackmagic Cam clips from the iPhone 17 Pro."""
+    path = tmp_path / "I001_07201634_C100.mov"
+    path.write_bytes(make_apple_mov_bytes(model="Apple iPhone 17 Pro 48mm", make=None, colr=(2, 2, 9)))
+    result = probe_file(path)
+    assert result.profile.device.model == "iPhone 17 Pro"
+    assert result.profile.gamma_label == "Apple Log 2"
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 iphone17pro applelog2 4K"
+
+
+def test_apple_log_tags_require_apple_identity(tmp_path: Path) -> None:
+    """Bare 9-2-9 is also a generic Resolve «Rec.2020, undefined transfer»
+    export tag — without Apple's own keys it is never called Apple Log."""
+    path = tmp_path / "export.mov"
+    path.write_bytes(make_apple_mov_bytes(model="Generic Camera", make=None, colr=(9, 2, 9)))
+    result = probe_file(path)
+    assert result.profile.gamma_label is None
+    assert result.profile.device.vendor is None
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 unknown unknown 4K"
+
+
+def test_apple_rec709_stays_rec709(tmp_path: Path) -> None:
+    """A Rec.709 Blackmagic Cam clip keeps its plain nclc 1-1-1 tag."""
+    path = tmp_path / "I001_06171553_C033.mov"
+    path.write_bytes(make_apple_mov_bytes(model="Apple iPhone 17 Pro 100mm", make=None, colr=(1, 1, 1)))
+    result = probe_file(path)
+    assert result.profile.gamma_label == "Rec.709"
+
+
+def test_sony_ex_cine4_shows_as_cine4(tmp_path: Path) -> None:
+    """D48 (owner): raw Sony ``ex-cine4`` is shown as the human-readable
+    profile — folder token ``cine4`` (a7 III live value)."""
+    path = tmp_path / "C0001.MP4"
+    path.write_bytes(make_sony_nrt_mp4_bytes(model="ILCE-7M3", gamma="ex-cine4"))
+    result = probe_file(path)
+    assert result.profile.gamma_label == "Cine4"
+    from mediaingest.naming import folder_name
+
+    assert folder_name(result.profile, 1) == "cam1 ilce7m3 cine4 FullHD"
+
+
+def test_recorder_without_bext_stays_unknown(tmp_path: Path) -> None:
+    """D48 (owner, general recorder rule): identity comes only from bext/iXML;
+    a plain WAV (Tascam DR-40, DJI Mic) stays honestly unknown."""
+    path = tmp_path / "TASCAM_0001.WAV"
+    path.write_bytes(make_wav_bytes(channels=2, bits=16, rate=48000))
+    result = probe_file(path)
+    assert result.profile.kind is MediaKind.AUDIO
+    assert result.profile.device.vendor is None
+    assert result.profile.device.model == "Unknown"

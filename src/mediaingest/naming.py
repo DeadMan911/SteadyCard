@@ -201,9 +201,10 @@ def model_token(model: str | None) -> str:
     ``ILCE-7SM3`` → ``a7s3``, ``ILME-FX3`` → ``fx3``, Zoom ``ZOOM F3`` →
     ``f3``, Panasonic ``DC-GH7`` → ``gh7``, Blackmagic ``Blackmagic Pocket
     Cinema Camera 4K`` → ``bmpcc4k`` (owner decision D15 — «pocket4k»
-    rejected: confused with DJI Osmo Pocket).  Aliases affect the folder
-    token only — device identity (:class:`DeviceKey`) keeps the full
-    metadata string, so grouping/serial logic never changes.
+    rejected: confused with DJI Osmo Pocket), Insta360 ``Insta360 X4`` →
+    ``x4`` (D47).  Aliases affect the folder token only — device identity
+    (:class:`DeviceKey`) keeps the full metadata string, so grouping/serial
+    logic never changes.
     """
     if not model:
         return "unknown"
@@ -216,6 +217,8 @@ def model_token(model: str | None) -> str:
         "osmopocket4p", aliased
     )  # D16 (владелец, 2026-12-10: PP-041 = Pocket 4P)
     aliased = _DJI_NAME_ALIAS_RE.sub("", aliased)  # djmd names: "DJI Osmo Nano" → osmonano
+    aliased = _DJI_COMPACT_ALIAS_RE.sub("", aliased)  # ©too product: "DJIMavic3" → mavic3
+    aliased = _INSTA360_MODEL_ALIAS_RE.sub("", aliased)  # INSV: "Insta360 X4" → x4
     return _slug(aliased) or "unknown"
 
 
@@ -226,6 +229,8 @@ _PANA_MODEL_ALIAS_RE: Final = re.compile(r"^DC-", re.IGNORECASE)
 _BMD_MODEL_ALIAS_RE: Final = re.compile(r"^Blackmagic Pocket Cinema Camera (\d+K)( Pro)?$", re.IGNORECASE)
 _DJI_MODEL_ALIAS_RE: Final = re.compile(r"^PP-041$", re.IGNORECASE)
 _DJI_NAME_ALIAS_RE: Final = re.compile(r"^DJI\s+", re.IGNORECASE)
+_DJI_COMPACT_ALIAS_RE: Final = re.compile(r"^DJI(?=[A-Z])")
+_INSTA360_MODEL_ALIAS_RE: Final = re.compile(r"^Insta360\s+", re.IGNORECASE)
 
 
 def folder_name(profile: FileProfile, number: int) -> str:

@@ -32,7 +32,9 @@ from typing import BinaryIO, Final
 from .detect import Detection, detect
 from .detect import boxes as boxes_mod
 from .detect.registry import FamilyStatus
+from .detect_ext import apple as apple_ext
 from .detect_ext import gopro as gopro_ext
+from .detect_ext import insta360 as insta360_ext
 from .families import FAMILIES
 from .naming import DeviceKey, FileProfile, MediaKind, is_sidecar_of
 
@@ -82,6 +84,13 @@ _GAMMA_LABELS: Final[dict[str, str]] = {
     "hlg": "Rec.2100 HLG",
     "pq": "PQ",
     "rec709": "Rec.709",
+    # Panasonic P2 XML writes the standard gamma as ``HD``; on a live GH7 clip
+    # it is always paired with ``CaptureGamut=BT.709`` (2026-12-12) — the
+    # standard Rec.709 pair, not a log profile.
+    "hd": "Rec.709",
+    # Sony NRT XML writes Cine4 as ``ex-cine4`` (owner decision 2026-12-12:
+    # show the human-readable profile in the folder token → ``cine4``).
+    "ex-cine4": "Cine4",
 }
 
 # Proven device-identity keys (T1): DJI keys verified on live Pocket 4P
@@ -195,11 +204,18 @@ def probe_file(
     else:
         width, height, resolution_reason = _probe_iso_video(p)
         channels, bit_depth, sample_rate, audio_reason = _probe_iso_audio(p)
-        if suffix == ".osv" and width and height and width == height:
-            # Osmo Sphere Video: two square per-lens halves side by side;
-            # the stitched equirectangular is 2:1 (live-verified 2026-12-10:
-            # 3840×3840 container → 7680×3840 stitched, owner decision D19
-            # class 8K).  .lrf/.mp4 are not doubled.
+        if (
+            width
+            and height
+            and width == height
+            and suffix in {".osv", ".insv"}
+            and (suffix == ".osv" or _video_track_count(p) >= 2)
+        ):
+            # D19/D47: a square container is one lens half; the stitched 360
+            # frame is 2:1.  .OSV (DJI Osmo 360) is always the lens pair;
+            # .INSV only when the file really carries two video tracks — a
+            # split-file half or a single-lens recording is not a pair and
+            # keeps its own geometry.
             width *= 2
         if kind is MediaKind.AUDIO:
             resolution_reason = "у звука нет разрешения"
@@ -259,10 +275,16 @@ def _probe_gamma(
 ) -> tuple[str | None, str | None, str | None]:
     families = default_families() if enabled_families is None else enabled_families
     det: Detection = detect(p, enabled_families=families)
-    if not det.detected:
-        return None, None, det.skip_reason or "профиль не найден в файле"
-    label = det.note or _GAMMA_LABELS.get(det.gamma or "") or det.gamma
-    return label, det.source, None
+    if det.detected:
+        label = det.note or _GAMMA_LABELS.get(det.gamma or "") or det.gamma
+        return label, det.source, None
+    # D48: Apple Log / Log 2 are signalled only by the colr attachment set
+    # (unspecified transfer + BT.2020 matrix) plus Apple's own identity keys,
+    # so they are read after the vendor registry, never guessed from names.
+    apple_log = apple_ext.apple_log_gamma(p)
+    if apple_log is not None:
+        return apple_log[0], "colr", None
+    return None, None, det.skip_reason or "профиль не найден в файле"
 
 
 # ---- device identity (proven keys only) ------------------------------------
@@ -271,6 +293,9 @@ def _probe_gamma(
 def _probe_identity(p: Path) -> tuple[str | None, str | None, str | None, str | None]:
     """Return ``(vendor, model, serial, model_reason)`` from proven keys."""
     keys = _read_keys(p)
+    apple_model = _apple_model(keys)  # QuickTime keys: native iPhone + BMD Cam
+    if apple_model is not None:
+        return "Apple", apple_model, None, None
     if _DJI_MODEL_KEY in keys or _DJI_SERIAL_KEY in keys:
         return (
             "DJI",
@@ -294,12 +319,26 @@ def _probe_identity(p: Path) -> tuple[str | None, str | None, str | None, str | 
             if embedded is not None and embedded[0] == sidecar[1]:
                 return sidecar[0], sidecar[1], embedded[1], None
         return sidecar
+    nrt = _read_sony_nrt_identity(p)  # D47: in-file NRT XML, no sidecar needed
+    if nrt is not None:
+        vendor, model = nrt
+        embedded = _read_sony_mp4_identity(p)
+        serial = embedded[1] if embedded is not None and embedded[0] == model else None
+        return vendor, model, serial, None
     embedded = _read_sony_mp4_identity(p)  # D41: no sidecar on the card
     if embedded is not None:
         return "Sony", embedded[0], embedded[1], None
     djmd = _read_djmd_identity(p)
     if djmd is not None:
         name, serial = djmd
+        if name is None:
+            # Live-verified (Mavic 3, owner archive 2026-12-12): DJI MOV
+            # clips without mdta keys still write the product id into the
+            # classic QuickTime ``©too`` atom («DJIMavic3»); use it only
+            # when a DJI ``djmd`` track already proves the vendor.
+            product = _read_udta_product_name(p)
+            if product is not None and product.upper().startswith("DJI"):
+                name = product
         vendor = "DJI" if name or serial else None
         return (
             vendor,
@@ -311,7 +350,34 @@ def _probe_identity(p: Path) -> tuple[str | None, str | None, str | None, str | 
     if gopro_model is not None:
         # Official GPMF spec (DVNM/DVID); no live GoPro sample yet (D41).
         return "GoPro", gopro_model, gopro_serial, None
+    insta_model, insta_serial, _firmware = insta360_ext.insta360_identity(p)
+    if insta_model is not None or insta_serial is not None:
+        # INSV ExtraInfo v3, record 1 (community spec + live X4 sample, D47).
+        return "Insta360", insta_model, insta_serial, None
     return None, None, None, "ключи модели/серийника в контейнере отсутствуют"
+
+
+_APPLE_LENS_SUFFIX_RE: Final = re.compile(r"\s+\d+(?:\.\d+)?mm$")
+
+
+def _apple_model(keys: dict[str, str]) -> str | None:
+    """iPhone/iPad model from the official QuickTime metadata keys.
+
+    Apple documents ``com.apple.quicktime.make``/``.model`` (QuickTime
+    Metadata Keys).  Live-verified 2026-12-12: native Camera writes
+    ``make=Apple``, ``model=iPhone 17 Pro``; Blackmagic Cam writes no make
+    but ``model=Apple iPhone 17 Pro 100mm`` (lens appended).  The lens token
+    is stripped so the two apps group as one phone body.
+    """
+    raw = keys.get("com.apple.quicktime.model", "").strip()
+    if not raw:
+        return None
+    make = keys.get("com.apple.quicktime.make", "").strip()
+    if make.lower() != "apple" and not raw.lower().startswith("apple "):
+        return None
+    model = raw[6:].strip() if raw.lower().startswith("apple ") else raw
+    model = _APPLE_LENS_SUFFIX_RE.sub("", model).strip()
+    return model or None
 
 
 def _read_djmd_identity(p: Path) -> tuple[str | None, str | None] | None:
@@ -346,10 +412,88 @@ def _read_djmd_identity(p: Path) -> tuple[str | None, str | None] | None:
                     serial = text
             if name or serial:
                 return name, serial
-    return None
+    return None, None  # djmd track proven; identity fields absent (Mavic 3)
 
 
 _DJI_SN_RE: Final = re.compile(r"[0-9A-Z]{13,20}")
+
+
+_SONY_NRT_LIMIT: Final = 128 * 1024
+
+
+def _read_sony_nrt_identity(p: Path) -> tuple[str, str] | None:
+    """``(vendor, model)`` from the in-file NRT XML tail (D47).
+
+    Sony appends the same NonRealTimeMeta XML to the clip itself — the
+    ``<Device manufacturer modelName serialNo/>`` element.  Live-verified
+    2026-12-12 on the owner's archive (a6500 ``ILCE-6500``, a7 III
+    ``ILCE-7M3``, a7S III ``ILCE-7SM3``): the XML sits in the last ~2 KB;
+    the serial is the 0xFFFFFFFF placeholder, so the model is the only
+    proven fact.  Without this, archive clips copied away from their M01
+    sidecar stayed ``Unknown``.
+    """
+    if p.suffix.lower() not in _VIDEO_SUFFIXES:
+        return None
+    try:
+        with p.open("rb") as fh:
+            fh.seek(0, 2)
+            end = fh.tell()
+            if end <= 0:
+                return None
+            fh.seek(max(0, end - _SONY_NRT_LIMIT))
+            tail = fh.read(min(end, _SONY_NRT_LIMIT))
+    except OSError:
+        return None
+    device = _SONY_DEVICE_RE.search(tail.decode("utf-8", "replace"))
+    if device is None:
+        return None
+    return device.group("vendor"), device.group("model")
+
+
+def _read_udta_product_name(p: Path) -> str | None:
+    """Value of the classic QuickTime ``©too`` atom (DJI product id), or None.
+
+    Live-verified on the owner's Mavic 3 clip (2026-12-12): the drone MOV has
+    no mdta keys, but ``moov/udta/meta/ilst/©too`` carries «DJIMavic3».
+    Kept as a *fallback only* — the caller has already proven a DJI ``djmd``
+    track and the value must start with ``DJI``, so another camera's encoder
+    string can never become a model.
+    """
+    try:
+        with p.open("rb") as fh:
+            fh.seek(0, 2)
+            end = fh.tell()
+            item = _find_too_box(fh, 0, end)
+            if item is None:
+                return None
+            payload = boxes_mod.read_payload(fh, item, limit=4096)
+            if payload is None or len(payload) < 16 or payload[4:8] != b"data":
+                return None
+            text = payload[16:].split(b"\x00")[0].decode("utf-8", "replace").strip()
+            return text if text and all(ch.isprintable() for ch in text) else None
+    except OSError:
+        return None
+
+
+def _find_too_box(fh: BinaryIO, start: int, end: int, *, depth: int = 0) -> boxes_mod.Box | None:
+    """First ``©too`` box below ``start`` (nested ``meta`` may be a FullBox)."""
+    if depth > 12:
+        return None
+    for box in boxes_mod.open_boxes(fh, start, end):
+        if box.btype == b"\xa9too":
+            return box
+        if box.btype in boxes_mod.CONTAINER_TYPES:
+            found = _find_too_box(fh, box.payload, box.end, depth=depth + 1)
+            if found is not None:
+                return found
+        elif box.btype == b"meta":
+            # Nested QuickTime meta occurs both plain and as a FullBox;
+            # the wrong offset simply yields no boxes.
+            for child in (box.payload, box.payload + 4):
+                found = _find_too_box(fh, child, box.end, depth=depth + 1)
+                if found is not None:
+                    return found
+    return None
 
 
 def _read_sony_sidecar_identity(p: Path) -> tuple[str, str, str | None, str | None] | None:
@@ -607,6 +751,11 @@ def _iso_creation_date(p: Path) -> str | None:
             return None
     except OSError:
         return None
+
+
+def _video_track_count(p: Path) -> int:
+    """Number of video tracks (used to tell a 360 lens pair from a half)."""
+    return sum(1 for track in _iso_tracks(p) if track.handler == b"vide")
 
 
 def _probe_iso_video(p: Path) -> tuple[int | None, int | None, str | None]:

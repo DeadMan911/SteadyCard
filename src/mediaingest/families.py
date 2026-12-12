@@ -28,10 +28,14 @@ EXTENSIONS: dict[str, FamilyInfo] = {
     # detection (vendor + model); gamma stays unknown until a live sample
     # proves a container tag (GP-Log has no proven container tag yet).
     "gopro": FamilyInfo("gopro", "GoPro", 1, FamilyStatus.READY, True),
+    # Insta360: INSV ExtraInfo v3 tail (community format document from
+    # OpenSpeleo/insta360-rs) + live X4 sample 2026-12-12: record 1 protobuf
+    # carries serial/camera name/firmware.  Structure-only identity; gamma
+    # stays unknown (no proven colour field).
+    "insta360": FamilyInfo("insta360", "Insta360", 1, FamilyStatus.READY, True),
     # No official container spec available — recognized as honest unknowns
     # until the owner provides a sample (camera or transferred files).
     "nikon": FamilyInfo("nikon", "Nikon", 2, FamilyStatus.NEEDS_SAMPLE, False),
-    "insta360": FamilyInfo("insta360", "Insta360", 2, FamilyStatus.NEEDS_SAMPLE, False),
 }
 
 FAMILIES: dict[str, FamilyInfo] = {**dict(CANON_FAMILIES), **EXTENSIONS}

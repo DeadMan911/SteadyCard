@@ -17,13 +17,16 @@ def test_ready_and_needs_sample_split() -> None:
     merged = families()
     assert merged["gopro"].status is FamilyStatus.READY  # official GPMF spec
     assert merged["gopro"].default_enabled is True
-    for family_id in ("nikon", "insta360", "canon", "fujifilm"):
+    assert merged["insta360"].status is FamilyStatus.READY  # INSV spec + live X4
+    assert merged["insta360"].default_enabled is True
+    for family_id in ("nikon", "canon", "fujifilm"):
         assert merged[family_id].status is FamilyStatus.NEEDS_SAMPLE
         assert merged[family_id].default_enabled is False
 
 
-def test_default_families_include_gopro() -> None:
+def test_default_families_include_gopro_and_insta360() -> None:
     from mediaingest.headers import default_families
 
     assert "gopro" in default_families()
+    assert "insta360" in default_families()
     assert "nikon" not in default_families()
