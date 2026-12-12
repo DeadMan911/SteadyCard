@@ -10,6 +10,22 @@
 перемещение или перезапись. Неизвестные метаданные остаются `unknown` с
 причиной; угадывание по именам файлов запрещено.
 
+## Медиаконтент для распространения (решение владельца 2026-12-12)
+
+Видео, соц-карточки, озвучка, обложки, субтитры, тексты анонсов **не хранятся в
+репозитории**. Всё складывается в общий Content-корень вне проектов:
+
+```
+/Volumes/UserData/deadman911/Development/Content/steadycard/
+  <source>/<YYYY-MM-DD>/   # youtube · telegram · instagram · vk · site · cards
+  assets/                  # общие ассеты (голос, музыка, лого, оформление)
+  _work/                   # черновики (кадры, TTS, слайды) — можно чистить
+```
+
+Правило общее для всех проектов (см. `Content/README.md`). Исключение —
+ресурсы продукта и документация: иконки (`src/mediaingest/resources/`) и
+скриншоты для README (`screenshots/`) остаются в репозитории.
+
 ## Соседние проекты
 
 - `../resolve-color-setup` — эталон структуры/стиля и канон vendor-детекта
@@ -38,3 +54,15 @@
    `implementation (Qwen3.6-35B)` удалён из Paseo глобально, модель убрана из
    списков провайдеров `opencode` / `opencode-free` / `opencode-free-orch`.
    Другие oMLX-модели остаются доступны (резерв, vision, fast-fix).
+
+## Публикация — только через центр `Publisher` (владелец, 2026-12-12)
+
+- Публикация во всех источниках распространения (YouTube / Telegram / Instagram / VK / сайт /
+  GitHub-релизы / донаты / отзывы) — **только через центр `~/Development/Publisher/`** (skill `publisher`).
+- Слова владельца **«пуш», «публикуй», «опубликуй», «выложи», «залей»** = команда публикации через центр:
+  проект передаёт материал центру по `~/Development/Publisher/templates/PUBLISH-HANDOFF.md`, центр
+  публикует по `~/Development/Publisher/CONTENT_CALENDAR.md` и явному OK владельца.
+- Каналы/доступы: `Publisher/CHANNELS.md`; реестр проектов: `Publisher/PROJECTS.md`;
+  устройство центра: `Publisher/docs/PUBLISHING-ARCHITECTURE.md`.
+- Секреты — вне репозитория (пути в `Publisher/CHANNELS.md`), значения никогда не в git и не в отчётах.
+- Медиа — вне репозиториев: `~/Development/Content/<project>/<source>/<YYYY-MM-DD>/`.
