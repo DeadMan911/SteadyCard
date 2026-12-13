@@ -8,6 +8,15 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ### Добавлено / Added
 
+- **RU (D49):** возвращено авто-определение карт памяти, но по решению владельца —
+  чекбокс «Авто-определение карты памяти» в блоке «Источник», по умолчанию выкл;
+  при включении выбор источника недоступен, каждая вставленная карта даёт своё
+  окно «только имя / Отмена» (несколько карт — очередь окон), а в правой панели
+  появилась кнопка «Извлечь карту» с подтверждением «Карта «…» извлечена».
+- **EN (D49):** card auto-detection is back as an owner-decided opt-in checkbox
+  (off by default); while on, the source picker is disabled and each inserted
+  card raises its own name/«Cancel» dialog (queued per card); the right panel
+  gained an «Eject card» button with an honest «Card … was ejected» message.
 - **RU (D48):** Apple Log / Apple Log 2 определяются по `colr`-тегам
   (9-2-9 / 2-2-9) при наличии ключей Apple — `Apple Log 2` у Blackmagic Cam на
   iPhone 17 Pro; Sony `ex-cine4` показывается как `Cine4`; рекордеры —
