@@ -8,6 +8,15 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ### Добавлено / Added
 
+- **RU (D50):** сквозная нумерация камер в назначении: каждая новая камера
+  получает следующий номер (cam1, cam2, …) независимо от модели, а та же
+  камера на следующей карте сохраняет свой номер (identity в ledger —
+  серийник, иначе вендор+модель); существующие папки и легаси-назначения
+  не перенумеровываются.
+- **EN (D50):** destination-wide camera numbering: every new camera takes the
+  next number (cam1, cam2, …) regardless of model, while the same camera on a
+  later card keeps its number (ledger identity — serial, else vendor+model);
+  existing folders and legacy destinations are never renumbered.
 - **RU (D49):** возвращено авто-определение карт памяти, но по решению владельца —
   чекбокс «Авто-определение карты памяти» в блоке «Источник», по умолчанию выкл;
   при включении выбор источника недоступен, каждая вставленная карта даёт своё
