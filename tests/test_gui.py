@@ -152,7 +152,7 @@ def test_scan_fills_plan_table(qapp, card: Path, tmp_path: Path, store) -> None:
 def test_progress_bytes_updates_bar(qapp, store) -> None:  # noqa: ANN001
     """D24/D25: byte progress drives the bar; the bar is always visible,
     disabled (inactive) while idle, enabled while running."""
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     # D27 (owner): left panel is headed «Источник» (card), right «Назначение» (root)
     assert window._card_caption.text() == "ИСТОЧНИК"  # SteadyTakes block header (D30)
     assert window._root_caption.text() == "НАЗНАЧЕНИЕ"
@@ -187,7 +187,7 @@ def test_about_dialog_shows_version_and_links(qapp, store) -> None:  # noqa: ANN
     from mediaingest.app.about_dialog import AboutDialog, app_version
     from mediaingest.app.version import __version__
 
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     assert window._about_btn.text() == "О приложении"
     dialog = AboutDialog(parent=window)
     assert dialog.windowTitle() == "О приложении"
@@ -208,7 +208,7 @@ def test_about_dialog_shows_version_and_links(qapp, store) -> None:  # noqa: ANN
 def test_copy_flow_end_to_end(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
     root = tmp_path / "shoot"
     root.mkdir()
-    settings = GuiSettings(language="ru", watch_enabled=False)
+    settings = GuiSettings(language="ru", card_autodetect=False)
     window = MainWindow(settings, store=store, root_dir=str(root))
     window._card_edit.setText(str(card))  # D38: «Копировать» starts at once, no dialog
     window._on_copy()
@@ -227,7 +227,7 @@ def test_copy_flow_end_to_end(qapp, card: Path, tmp_path: Path, store) -> None: 
 
 
 def test_audio_date_filter_via_ui(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     window._card_edit.setText(str(card))
     window._date_edit.setText("2026-12-10")
     window._on_scan()
@@ -257,13 +257,13 @@ def test_watcher_dialog_queue_flow(qapp, tmp_path: Path, store) -> None:  # noqa
         card.mkdir()
         (card / "DJI_0001.MP4").write_bytes(make_dji_mp4_bytes(serial="SN001"))
 
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     window._on_volume_offered(str(card_a), "card", ["тест"])
     window._on_volume_offered(str(card_b), "card", ["тест"])  # queued behind A
 
     assert window._dialog is not None
     assert Path(window._dialog.mount).name == "CARD_A"
-    assert window._queue == [str(card_b)]
+    assert window._queue == [(str(card_b), "card", ["тест"])]
     assert not window._dialog._copy_btn.isEnabled()  # no root chosen → gated (D23)
 
     window._close_dialog_next()  # skip A → B shows next
@@ -287,7 +287,7 @@ def test_watcher_dialog_copy_runs_copy(qapp, tmp_path: Path, store) -> None:  # 
     root = tmp_path / "shoot"
     root.mkdir()
 
-    settings = GuiSettings(language="ru", watch_enabled=False)
+    settings = GuiSettings(language="ru", card_autodetect=False)
     window = MainWindow(settings, store=store, root_dir=str(root))
     window._on_volume_offered(str(card), "card", ["тест"])
     assert window._dialog is not None
@@ -308,7 +308,7 @@ def test_dialog_scan_updates_summary_and_caption(qapp, tmp_path: Path, store) ->
     card = tmp_path / "CARDD"
     card.mkdir()
     (card / "DJI_0001.MP4").write_bytes(make_dji_mp4_bytes(serial="SN001"))
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     window._on_volume_offered(str(card), "card", ["тест"])
     assert window._dialog is not None
     assert window._dialog._plan_btn.text() == "Сканировать"
@@ -343,7 +343,7 @@ def test_donate_dialog_flow(qapp, tmp_path: Path, store) -> None:  # noqa: ANN00
     # offer; the next Quit passes through so the app can actually exit
     from PySide6.QtCore import QEvent
 
-    window2 = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window2 = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     assert window2.eventFilter(qapp, QEvent(QEvent.Type.Quit)) is True
     assert window2._donate_asked is True
     assert window2.eventFilter(qapp, QEvent(QEvent.Type.Quit)) is False
@@ -382,7 +382,7 @@ def test_donate_dialog_flow(qapp, tmp_path: Path, store) -> None:  # noqa: ANN00
 
 
 def test_donate_suppressed_after_flag(qapp, tmp_path: Path, store) -> None:  # noqa: ANN001
-    window = MainWindow(GuiSettings(donate_thanked=True, watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(donate_thanked=True, card_autodetect=False), store=store)
     window.close()
     assert window._donate_asked is False  # flag set → prompt skipped entirely
 
@@ -416,7 +416,7 @@ def test_screenshot(themed_app, card: Path, tmp_path: Path, store) -> None:  # n
 
 def test_scan_without_card_asks_for_card(qapp, store) -> None:  # noqa: ANN001
     """D36: a missing card says «choose a card», not «choose a destination»."""
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     window._card_edit.setText("")
     window._on_scan()
     assert window._status.text() == "Сначала выберите карту"
@@ -431,7 +431,7 @@ def test_choose_root_refreshes_plan_to_already_copied(qapp, card: Path, tmp_path
     root = tmp_path / "shoot"
     root.mkdir()
     execute_copy(build_plan(card, root))  # «previous session» already copied
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     window._card_edit.setText(str(card))
     window._on_scan()  # no destination yet: honest «ready» everywhere
     _pump_worker(qapp, window._worker)
@@ -456,7 +456,7 @@ def test_copy_when_all_already_copied_is_noop(qapp, card: Path, tmp_path: Path, 
     clear status — and it still hides legacy service files (D37)."""
     root = tmp_path / "shoot"
     root.mkdir()
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store, root_dir=str(root))
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store, root_dir=str(root))
     window._card_edit.setText(str(card))
     window._on_copy()
     _pump_worker(qapp, window._worker)
@@ -483,7 +483,7 @@ def test_flow_stages_and_copy_pause_button(qapp, card: Path, tmp_path: Path, sto
     toggles to «Продолжить» without losing the worker."""
     root = tmp_path / "shoot"
     root.mkdir()
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     # stage 0: only source + settings usable; source controls glow (D40)
     assert window._card_edit.isEnabled() and window._card_pick.isEnabled()
     assert window._card_pick.property("flowActive") is True
@@ -533,7 +533,7 @@ def test_row_fill_geometry_and_repaint(qapp, card: Path, tmp_path: Path, store) 
     """D36 (owner): the per-file fill spans the whole row continuously
     (content coordinates, scroll-aware) and progress repaints every
     column — not just column 0 until a resize forces a repaint."""
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     window._card_edit.setText(str(card))
     window._on_scan()
     _pump_worker(qapp, window._worker)
@@ -578,7 +578,7 @@ def test_cancelled_copy_marks_copied_rows(
         return CopySummary(copied=todo[:1], cancelled=True)
 
     monkeypatch.setattr(window_mod, "execute_copy", fake_execute)
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store, root_dir=str(root))
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store, root_dir=str(root))
     window._card_edit.setText(str(card))
     window._on_copy()
     _pump_worker(qapp, window._worker)
@@ -593,7 +593,7 @@ def test_cancelled_copy_marks_copied_rows(
 def test_finished_file_status_flips_during_copy(qapp, card: Path, store) -> None:  # noqa: ANN001
     """D40 (owner): when the worker reports a file complete, its Status
     cell flips to «Уже скопировано» immediately — mid-run, not at the end."""
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     window._card_edit.setText(str(card))
     window._on_scan()
     _pump_worker(qapp, window._worker)
@@ -612,7 +612,7 @@ def test_finished_file_status_flips_during_copy(qapp, card: Path, store) -> None
 def test_scan_progress_moves_bar_without_flipping_status(qapp, card: Path, store) -> None:  # noqa: ANN001
     """D42 (owner): probing progress (after source pick / destination pick)
     moves the bar — but must never flip Status cells like a finished copy."""
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store)
     window._card_edit.setText(str(card))
     window._on_scan()
     _pump_worker(qapp, window._worker)
@@ -635,7 +635,7 @@ def test_destination_without_space_warns_and_disables_copy(
     monkeypatch.setattr(window_mod, "check_free_space", lambda _root, _needed: (False, 1))
     root = tmp_path / "shoot"
     root.mkdir()
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store, root_dir=str(root))
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store, root_dir=str(root))
     window._card_edit.setText(str(card))
     window._on_scan()
     _pump_worker(qapp, window._worker)
@@ -663,12 +663,156 @@ def test_copy_worker_refuses_before_executing_when_space_shrank(
     monkeypatch.setattr(window_mod, "execute_copy", fake_execute)
     root = tmp_path / "shoot"
     root.mkdir()
-    window = MainWindow(GuiSettings(language="ru", watch_enabled=False), store=store, root_dir=str(root))
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=False), store=store, root_dir=str(root))
     window._card_edit.setText(str(card))
     window._on_copy()  # programmatic press — the worker preflight must refuse
     _pump_worker(qapp, window._worker)
     assert called["execute"] is False
     assert window._status.text().startswith("Не хватает места: нужно ")
     assert not (root / LEDGER_NAME).exists()
+    window.close()
+    i18n.set_language("system")
+
+
+def test_auto_detect_is_off_by_default_and_disables_picker(
+    qapp, store, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: ANN001
+    """D49 (owner): auto-detection is OFF by default; ON disables the source
+    picker and persists the choice, OFF restores it."""
+    started: list[int] = []
+    stopped: list[int] = []
+    monkeypatch.setattr(MainWindow, "_start_watcher", lambda self: started.append(1))
+    monkeypatch.setattr(MainWindow, "_stop_watcher", lambda self: stopped.append(1))
+
+    window = MainWindow(GuiSettings(language="ru"), store=store)
+    assert window._auto_detect.isChecked() is False
+    assert window._card_edit.isEnabled() and window._card_pick.isEnabled()
+
+    window._auto_detect.setChecked(True)
+    assert window._settings.card_autodetect is True
+    assert bool(store.value("options/card_autodetect", False, type=bool)) is True
+    assert not window._card_edit.isEnabled()
+    assert not window._card_pick.isEnabled()
+    assert window._status.text() == "Ожидание карты памяти…"
+    assert started == [1]
+
+    window._auto_detect.setChecked(False)
+    assert window._settings.card_autodetect is False
+    assert window._card_edit.isEnabled() and window._card_pick.isEnabled()
+    assert stopped == [1]
+    window.close()
+    i18n.set_language("system")
+
+
+def test_auto_detect_offers_one_compact_dialog_per_card(
+    qapp, tmp_path: Path, store, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: ANN001
+    """D49: two cards inserted together → two dialogs, each with only the
+    card name and «Отмена» (no Scan/Copy buttons)."""
+    from mediaingest.app.watcher_gui import CardOfferDialog
+
+    monkeypatch.setattr(MainWindow, "_start_watcher", lambda self: None)
+    monkeypatch.setattr(MainWindow, "_stop_watcher", lambda self: None)
+    card_a = tmp_path / "CARD_A"
+    card_b = tmp_path / "CARD_B"
+    for card in (card_a, card_b):
+        card.mkdir()
+        (card / "clip.MP4").write_bytes(make_dji_mp4_bytes(serial="SN001"))
+
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=True), store=store)
+    window._on_volume_offered(str(card_a), "card", ["тест"])
+    window._on_volume_offered(str(card_b), "card", ["тест"])
+
+    dialog = window._dialog
+    assert isinstance(dialog, CardOfferDialog)
+    assert Path(dialog.mount).name == "CARD_A"
+    assert dialog._name_btn.text() == "CARD_A"
+    assert dialog._cancel_btn.text() == "Отмена"
+    assert not hasattr(dialog, "_copy_btn")  # compact: name / cancel only
+    assert window._queue == [(str(card_b), "card", ["тест"])]
+
+    window._close_dialog_next()  # cancel A → B is offered next
+    assert window._dialog is not None
+    assert Path(window._dialog.mount).name == "CARD_B"
+    window._close_dialog_next()
+    assert window._dialog is None and window._queue == []
+    window.close()
+    i18n.set_language("system")
+
+
+def test_auto_detect_card_name_becomes_source(
+    qapp, tmp_path: Path, store, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: ANN001
+    """D49: pressing the card name makes it the source and builds the plan."""
+    card = tmp_path / "CARDE"
+    card.mkdir()
+    (card / "DJI_0001.MP4").write_bytes(make_dji_mp4_bytes(serial="SN001"))
+
+    monkeypatch.setattr(MainWindow, "_start_watcher", lambda self: None)
+    monkeypatch.setattr(MainWindow, "_stop_watcher", lambda self: None)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=True), store=store)
+    window._on_volume_offered(str(card), "card", [])
+    window._dialog.chosen.emit()
+    assert window._card_edit.text() == str(card)
+    assert window._dialog is None
+    _pump_worker(qapp, window._worker)
+    assert window._table.rowCount() == 1
+    window.close()
+    i18n.set_language("system")
+
+
+def test_eject_card_shows_confirmation(qapp, store, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+    """D49: «Извлечь карту» ejects the offered card and says so; failure is
+    reported honestly and the dialog stays."""
+    import mediaingest.app.window as window_mod
+
+    monkeypatch.setattr(MainWindow, "_start_watcher", lambda self: None)
+    monkeypatch.setattr(MainWindow, "_stop_watcher", lambda self: None)
+    calls: list[str] = []
+
+    def fake_eject(mount: Path, **kwargs: object) -> tuple[bool, str]:
+        calls.append(str(mount))
+        return True, ""
+
+    monkeypatch.setattr(window_mod, "eject_volume", fake_eject)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=True), store=store)
+    window._on_volume_offered("/Volumes/CARDX", "card", [])
+    assert window._eject_btn.isEnabled()
+    window._on_eject()
+    assert calls == ["/Volumes/CARDX"]
+    assert window._status.text() == "Карта «CARDX» извлечена"
+    assert window._dialog is None
+
+    monkeypatch.setattr(window_mod, "eject_volume", lambda mount, **kw: (False, "volume is busy"))
+    window._on_volume_offered("/Volumes/CARDY", "card", [])
+    window._on_eject()
+    assert window._status.text() == "Не удалось извлечь карту «CARDY»: volume is busy"
+    assert window._dialog is not None and Path(window._dialog.mount).name == "CARDY"
+    window.close()
+    i18n.set_language("system")
+
+
+def test_eject_button_disabled_without_mounted_source(qapp, tmp_path: Path, store) -> None:  # noqa: ANN001
+    """A regular folder source is not a volume — nothing to eject."""
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    window = MainWindow(GuiSettings(language="ru"), store=store)
+    window._card_edit.setText(str(folder))
+    window._update_flow_state()
+    assert not window._eject_btn.isEnabled()
+    window.close()
+    i18n.set_language("system")
+
+
+def test_volume_removed_closes_dialog_and_confirms(qapp, store, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
+    """D49: a pulled/ejected card closes its offer and is reported as ejected."""
+    monkeypatch.setattr(MainWindow, "_start_watcher", lambda self: None)
+    monkeypatch.setattr(MainWindow, "_stop_watcher", lambda self: None)
+    window = MainWindow(GuiSettings(language="ru", card_autodetect=True), store=store)
+    window._on_volume_offered("/Volumes/CARDZ", "card", [])
+    assert window._dialog is not None
+    window._on_volume_removed("/Volumes/CARDZ")
+    assert window._dialog is None
+    assert window._status.text() == "Карта «CARDZ» извлечена"
     window.close()
     i18n.set_language("system")

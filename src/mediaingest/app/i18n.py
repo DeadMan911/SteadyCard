@@ -21,6 +21,14 @@ LANGUAGES: tuple[tuple[str, str], ...] = (
 _en: dict[str, str] = {
     "НАЗНАЧЕНИЕ": "DESTINATION",
     "ИСТОЧНИК": "SOURCE",
+    "Авто-определение карты памяти": "Auto-detect memory cards",
+    "Извлечь карту": "Eject card",
+    "Ожидание карты памяти…": "Waiting for a memory card…",
+    "Авто-определение карты памяти выключено": "Card auto-detection is off",
+    "SteadyCard — карта памяти": "SteadyCard — memory card",
+    "Обнаружена карта памяти": "Memory card detected",
+    "Карта «{name}» извлечена": "Card “{name}” was ejected",
+    "Не удалось извлечь карту «{name}»: {detail}": "Could not eject card “{name}”: {detail}",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown": (
         "Which vendors to look for in file metadata; a disabled family yields an honest unknown"
     ),

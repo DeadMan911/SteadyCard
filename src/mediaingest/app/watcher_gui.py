@@ -1,23 +1,25 @@
-"""GUI watcher layer (M3): background poller + one-at-a-time card dialogs.
+"""GUI watcher layer (M3/D49): background poller + card dialogs.
 
-Safety contract (ARCHITECTURE §5): the heuristic never copies silently —
-every offered card is a dialog with [Сканировать] [Копировать] [Пропустить];
-multiple cards at once form a queue; empty-card and already-copied cards
-are filtered before the dialog; the operator's «never» list wins.
+Safety contract (ARCHITECTURE §5): the heuristic never copies silently.
+
+D49 (owner, 2026-12-13): auto-detection is opt-in (sidebar checkbox, OFF by
+default).  When it is on, the source picker is disabled and every newly
+inserted card raises its own compact dialog — only the card name (choose it)
+and «Отмена»; cards inserted together queue up one after another.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout
 
 from ..copyplan import MEDIA_SUFFIXES
 from ..watcher import classify_volume, read_volume_info  # noqa: F401  (re-export)
 from .i18n import files_word, t
 
-__all__ = ["CardDialog", "WatcherThread", "media_file_count"]
+__all__ = ["CardDialog", "CardOfferDialog", "WatcherThread", "media_file_count"]
 
 _MEDIA_SUFFIXES = frozenset(MEDIA_SUFFIXES)
 
@@ -89,6 +91,51 @@ class WatcherThread(QThread):
     def _classify(self, mount: Path) -> tuple[str, list[str]]:
         info = read_volume_info(mount)
         return classify_volume(info)
+
+
+class CardOfferDialog(QDialog):
+    """D49 compact offer: the card name (choose) and «Отмена» — nothing else.
+
+    One dialog per detected card; cards that appear together are shown one
+    after another from the main-window queue.  Non-modal, like the legacy
+    CardDialog, so the operator can still reach the main window.
+    """
+
+    chosen = Signal()
+    cancelled = Signal()
+
+    def __init__(self, mount: str, parent=None) -> None:  # noqa: ANN001
+        super().__init__(parent)
+        self._mount = mount
+        self.setObjectName("cardDialog")
+        self.setModal(False)
+        body = QVBoxLayout(self)
+        body.setContentsMargins(16, 16, 16, 16)
+        body.setSpacing(10)
+
+        self._title = QLabel(self)
+        self._title.setObjectName("cardTitle")
+        body.addWidget(self._title)
+        self._name_btn = QPushButton(self)
+        self._name_btn.setProperty("accent", True)
+        self._name_btn.setMinimumHeight(38)
+        self._name_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._name_btn.clicked.connect(self.chosen.emit)
+        body.addWidget(self._name_btn)
+        self._cancel_btn = QPushButton(self)
+        self._cancel_btn.clicked.connect(self.cancelled.emit)
+        body.addWidget(self._cancel_btn)
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        self.setWindowTitle(t("SteadyCard — карта памяти"))
+        self._title.setText(t("Обнаружена карта памяти"))
+        self._name_btn.setText(Path(self._mount).name)
+        self._cancel_btn.setText(t("Отмена"))
+
+    @property
+    def mount(self) -> str:
+        return self._mount
 
 
 class CardDialog(QDialog):

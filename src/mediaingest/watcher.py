@@ -24,6 +24,7 @@ from pathlib import Path
 __all__ = [
     "VolumeInfo",
     "classify_volume",
+    "eject_volume",
     "poll_volumes",
     "read_volume_info",
 ]
@@ -136,6 +137,32 @@ def classify_volume(
     if card_score >= 2 and card_score <= against <= card_score + 1:
         return "ask", reasons
     return "ignore", reasons
+
+
+def eject_volume(
+    mount: str | Path,
+    *,
+    runner=subprocess.run,
+) -> tuple[bool, str]:
+    """``diskutil eject`` one volume (never touches card files).
+
+    Returns ``(True, "")`` on success and ``(False, reason)`` otherwise;
+    the caller shows the operator-facing message.  ``diskutil eject``
+    flushes pending writes and unmounts — the safe way to release a card.
+    """
+    try:
+        proc = runner(
+            ["diskutil", "eject", str(mount)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+    if getattr(proc, "returncode", 1) == 0:
+        return True, ""
+    detail = (getattr(proc, "stderr", "") or getattr(proc, "stdout", "") or "").strip()
+    return False, detail.splitlines()[0] if detail else "diskutil eject failed"
 
 
 def poll_volumes(

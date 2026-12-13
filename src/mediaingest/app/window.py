@@ -62,12 +62,13 @@ from ..copyplan import (
 )
 from ..families import FAMILIES, FamilyStatus
 from ..headers import default_families
+from ..watcher import eject_volume
 from . import i18n
 from .about_dialog import app_display_name, app_version
 from .donate import DonateDialog
 from .settings import GuiSettings, make_settings
 from .theme import ACCENT, SUCCESS, TEXT_FAINT
-from .watcher_gui import CardDialog, WatcherThread
+from .watcher_gui import CardDialog, CardOfferDialog, WatcherThread
 
 # Strong references to parentless dialogs so they are not garbage-collected
 # while visible (the main window may already be closed).
@@ -82,6 +83,14 @@ TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Дата"
 UI_STRINGS: tuple[str, ...] = (
     "НАЗНАЧЕНИЕ",
     "ИСТОЧНИК",
+    "Авто-определение карты памяти",
+    "Извлечь карту",
+    "Ожидание карты памяти…",
+    "Авто-определение карты памяти выключено",
+    "SteadyCard — карта памяти",
+    "Обнаружена карта памяти",
+    "Карта «{name}» извлечена",
+    "Не удалось извлечь карту «{name}»: {detail}",
     "Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown",
     "Производители камер",
     "Настройки",
@@ -415,9 +424,9 @@ class MainWindow(QMainWindow):
         self._paused = False  # D38: copy held via the «Пауза» button
         self._watcher: WatcherThread | None = None
         self._retiring_watchers: list[WatcherThread] = []  # stopped, still finishing
-        self._dialog: CardDialog | None = None
+        self._dialog: CardDialog | CardOfferDialog | None = None
         self._summary_dialog: CardDialog | None = None  # awaiting plan numbers (D23 race fix)
-        self._queue: list[str] = []
+        self._queue: list[tuple[str, str, list[str]]] = []
         self._donate_asked = False
         self._donate_dialog: DonateDialog | None = None
         self._todo_rows: list[int] = []  # D33: todo index -> plan table row
@@ -436,9 +445,12 @@ class MainWindow(QMainWindow):
             self._choose_root(Path(root_dir), lock=True)
         self._retranslate()
         self.resize(1100, self._fit_height())
-        # D25 (owner): the card-insert popup dialog is disabled for now —
-        # the watcher thread is not started and has no UI toggle. The
-        # dialog machinery stays for a possible future re-enable.
+        # D49 (owner, 2026-12-13): detection is OFF by default; only the
+        # sidebar checkbox (persisted) starts the watcher.  The legacy
+        # card-dialog machinery stays for the manual/scripted path.
+        if self._settings.card_autodetect:
+            self._start_watcher()
+            self._status.setText(i18n.t("Ожидание карты памяти…"))
 
     def _fit_height(self) -> int:
         """Startup height fits the whole options card (owner request 2026-12-10)."""
@@ -552,6 +564,14 @@ class MainWindow(QMainWindow):
         self._card_pick.clicked.connect(self._on_pick_card)
         body.addWidget(self._card_edit)
         body.addWidget(self._card_pick)
+        # D49 (owner, 2026-12-13): opt-in automatic card detection.  ON =
+        # the source picker is disabled and every inserted card raises its
+        # own compact dialog (card name / Отмена), one per card in a queue.
+        self._auto_detect = QCheckBox(i18n.t("Авто-определение карты памяти"), card)
+        self._auto_detect.setProperty("exclude", True)
+        self._auto_detect.setChecked(self._settings.card_autodetect)
+        self._auto_detect.toggled.connect(self._on_auto_detect_toggled)
+        body.addWidget(self._auto_detect)
 
         body.addSpacing(10)  # D31: air between sidebar blocks (SteadyTakes rhythm)
         self._proxy_caption = QLabel(i18n.t("Прокси (камеры)"), card)
@@ -785,6 +805,15 @@ class MainWindow(QMainWindow):
         self._report_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._report_btn.clicked.connect(self._on_report)
         body.addWidget(self._report_btn)
+
+        # D49 (owner): eject the card from the main window (right panel).
+        # Enabled only for a mounted /Volumes volume (selected source or a
+        # card currently offered in the watcher dialog).
+        self._eject_btn = QPushButton(i18n.t("Извлечь карту"), column)
+        self._eject_btn.setProperty("nav", True)
+        self._eject_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._eject_btn.clicked.connect(self._on_eject)
+        body.addWidget(self._eject_btn)
         body.addStretch(1)
 
         # D32: language selector pinned to the bottom of the right panel.
@@ -849,7 +878,7 @@ class MainWindow(QMainWindow):
         self._choose_root_btn.setEnabled(not lock)
         self._settings.root_path = str(root)
         self._save_settings()
-        if self._dialog is not None:
+        if isinstance(self._dialog, CardDialog):
             self._dialog.set_copy_enabled(True)
         # D36 (owner): choosing a destination re-plans against its ledger
         # right away — statuses flip to «already copied» visibly, instead
@@ -922,6 +951,7 @@ class MainWindow(QMainWindow):
         watcher: WatcherThread = WatcherThread()
         self._watcher = watcher
         watcher.volume_offered.connect(self._on_volume_offered)
+        watcher.volume_removed.connect(self._on_volume_removed)
         watcher.start()
 
     def _stop_watcher(self) -> None:
@@ -948,9 +978,34 @@ class MainWindow(QMainWindow):
         if name in self._never_set():
             return
         if self._dialog is not None and self._dialog.isVisible():
-            self._queue.append(mount)
+            self._queue.append((mount, verdict, reasons))
             return
-        self._show_card_dialog(mount, verdict, reasons)
+        self._show_volume_dialog(mount, verdict, reasons)
+
+    def _show_volume_dialog(self, mount: str, verdict: str, reasons: list) -> None:  # noqa: ANN001
+        """D49: auto-detect mode → compact name/Отмена dialog; otherwise the
+        legacy rich card dialog (manual/scripted paths)."""
+        if self._settings.card_autodetect:
+            self._show_offer_dialog(mount)
+        else:
+            self._show_card_dialog(mount, verdict, reasons)
+
+    def _show_offer_dialog(self, mount: str) -> None:
+        dialog = CardOfferDialog(mount, parent=self)
+        dialog.chosen.connect(lambda: self._on_offer_chosen(dialog))
+        dialog.cancelled.connect(self._close_dialog_next)
+        self._dialog = dialog
+        dialog.show()
+        self._update_flow_state()
+
+    def _on_offer_chosen(self, dialog) -> None:  # noqa: ANN001
+        """Card name pressed: make it the source and build the plan."""
+        self._card_edit.setText(dialog.mount)
+        self._dialog = None
+        dialog.accept()
+        self._update_flow_state()
+        self._maybe_refresh_plan()
+        self._close_dialog_next()  # show the next card, if any
 
     def _never_set(self) -> set[str]:
         return {n.strip().lower() for n in self._settings.never_volumes.split(",") if n.strip()}
@@ -967,6 +1022,7 @@ class MainWindow(QMainWindow):
         self._dialog = dialog
         dialog.show()
         self._count_dialog_media(dialog)
+        self._update_flow_state()  # D49: eject button follows the offered card
 
     def _count_dialog_media(self, dialog) -> None:  # noqa: ANN001
         from .watcher_gui import media_file_count
@@ -1006,14 +1062,96 @@ class MainWindow(QMainWindow):
         self._save_settings()
         self._close_dialog_next()
 
+    def _on_volume_removed(self, mount: str) -> None:
+        """D49: a card disappeared (eject button or physical pull) — close its
+        dialog, drop it as the source and confirm honestly in the status line."""
+        gone = Path(mount)
+        if self._dialog is not None and Path(self._dialog.mount) == gone:
+            self._close_dialog_next()
+        elif self._queue:
+            self._queue = [item for item in self._queue if Path(item[0]) != gone]
+        if self._current_card() == gone:
+            self._card_edit.clear()
+            self._plan = None
+            self._todo_rows = []
+            self._row_delegate.clear()
+            self._table.setRowCount(0)
+            self._plan_caption.setText(i18n.t("План не построен"))
+        self._status.setText(i18n.t("Карта «{name}» извлечена").format(name=gone.name))
+        self._update_flow_state()
+
     def _close_dialog_next(self) -> None:
         if self._dialog is not None:
             self._dialog.accept()
             self._dialog = None
             self._summary_dialog = None
         if self._queue:
-            mount = self._queue.pop(0)
-            self._show_card_dialog(mount, "card", [])
+            mount, verdict, reasons = self._queue.pop(0)
+            self._show_volume_dialog(mount, verdict, reasons)
+        else:
+            self._update_flow_state()
+
+    def _on_auto_detect_toggled(self, checked: bool) -> None:
+        """D49: opt-in watcher. ON disables the source picker and offers each
+        inserted card; OFF stops the watcher and closes any offer dialogs."""
+        self._settings.card_autodetect = checked
+        self._save_settings()
+        if checked:
+            self._start_watcher()
+            self._status.setText(i18n.t("Ожидание карты памяти…"))
+        else:
+            self._stop_watcher()
+            while self._dialog is not None:
+                self._dialog.accept()
+                self._dialog = None
+            self._queue.clear()
+            self._summary_dialog = None
+            self._status.setText(i18n.t("Авто-определение карты памяти выключено"))
+        self._update_flow_state()
+
+    def _is_mounted_volume(self, path: Path) -> bool:
+        """A real card mount — a direct child of /Volumes (never a subfolder)."""
+        return path.parent == Path("/Volumes")
+
+    def _eject_target(self) -> Path | None:
+        """The volume the eject button currently acts on (if any).
+
+        Preference: the selected source when it is a /Volumes mount, else the
+        card currently offered by the watcher dialog (so a card can be
+        released without choosing it).
+        """
+        card = self._current_card()
+        if card is not None and self._is_mounted_volume(card):
+            return card
+        if self._dialog is not None:
+            mount = Path(self._dialog.mount)
+            if self._is_mounted_volume(mount):
+                return mount
+        return None
+
+    def _on_eject(self) -> None:
+        """«Извлечь карту»: diskutil eject + operator-facing confirmation."""
+        target = self._eject_target()
+        if target is None:
+            return
+        ok, detail = eject_volume(target)
+        name = target.name
+        if not ok:
+            self._status.setText(
+                i18n.t("Не удалось извлечь карту «{name}»: {detail}").format(name=name, detail=detail)
+            )
+            return
+        if self._dialog is not None and Path(self._dialog.mount) == target:
+            self._close_dialog_next()
+        if self._current_card() == target:
+            self._card_edit.clear()
+            self._plan = None
+            self._todo_rows = []
+            self._row_delegate.clear()
+            self._table.setRowCount(0)
+            self._plan_caption.setText(i18n.t("План не построен"))
+        self._status.setText(i18n.t("Карта «{name}» извлечена").format(name=name))
+        self._update_flow_state()
 
     def _on_language_changed(self) -> None:
         mode = self._language_combo.currentData() or "system"
@@ -1306,14 +1444,18 @@ class MainWindow(QMainWindow):
         a destination; Copy enables only with something to copy, and while
         copying it reads Пауза/Продолжить.  Busy locks the option widgets."""
         busy = self._busy
+        auto = self._settings.card_autodetect
         has_card = self._current_card() is not None
         has_root = self._root is not None
         copying = busy and self._worker_was_copy
-        self._card_edit.setEnabled(not busy)
-        self._card_pick.setEnabled(not busy)
+        self._card_edit.setEnabled(not busy and not auto)
+        self._card_pick.setEnabled(not busy and not auto)
+        # D49: auto-detection owns the source — the picker is unavailable
+        # while it is on; the eject button follows the offered/selected card.
+        self._eject_btn.setEnabled(not busy and self._eject_target() is not None)
         # D40 (owner): at open (no source yet) the source controls glow as
         # the first step, exactly like the destination buttons do next.
-        source_highlight = not busy and not has_card
+        source_highlight = not busy and not auto and not has_card
         self._card_edit.setProperty("flowActive", source_highlight)
         self._card_edit.style().unpolish(self._card_edit)
         self._card_edit.style().polish(self._card_edit)
@@ -1420,6 +1562,8 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(i18n.t("SteadyCard — сортировка карт памяти"))
         self._cancel_btn.setText(i18n.t("Отмена"))  # copy button text: flow state (D38)
         self._report_btn.setText(i18n.t("Отчёт"))
+        self._eject_btn.setText(i18n.t("Извлечь карту"))
+        self._auto_detect.setText(i18n.t("Авто-определение карты памяти"))
         self._create_root_btn.setText(i18n.t("Создать…"))
         self._choose_root_btn.setText(i18n.t("Выбрать…"))
         self._card_pick.setText(i18n.t("Выбрать…"))

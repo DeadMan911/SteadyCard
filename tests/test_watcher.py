@@ -163,3 +163,31 @@ def test_watcher_thread_skips_empty_and_never(tmp_path: Path, monkeypatch: pytes
     assert any(mount.endswith("CARDFULL") for mount in offers)
     assert not any("CARDEMPTY" in m for m in offers)
     assert not any("NEVERED" in m for m in offers)
+
+
+def test_eject_volume_reports_success_and_failure() -> None:
+    """D49: eject is `diskutil eject`; the caller gets (ok, reason)."""
+    from mediaingest.watcher import eject_volume
+
+    class _Ok:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    assert eject_volume("/Volumes/CARD", runner=lambda *a, **k: _Ok()) == (True, "")
+
+    class _Busy:
+        returncode = 1
+        stdout = ""
+        stderr = "Unable to unmount volume for repair\nmore"
+
+    ok, reason = eject_volume("/Volumes/CARD", runner=lambda *a, **k: _Busy())
+    assert ok is False
+    assert reason == "Unable to unmount volume for repair"
+
+    def _boom(*args: object, **kwargs: object) -> None:
+        raise OSError("diskutil missing")
+
+    ok, reason = eject_volume("/Volumes/CARD", runner=_boom)
+    assert ok is False
+    assert "diskutil missing" in reason
