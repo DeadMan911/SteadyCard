@@ -1,6 +1,6 @@
 # SteadyCard
 
-[![version](https://img.shields.io/badge/version-0.1.0-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-0.2.0-blue)](CHANGELOG.md)
 [![platform](https://img.shields.io/badge/platform-macOS%2026%2B%20Apple%20Silicon-black)]()
 [![python](https://img.shields.io/badge/python-3.12-blue)]()
 [![changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-7eaaeb)](CHANGELOG.md)
@@ -100,7 +100,9 @@ $PY tools/sync_core.py --check     # дрейф vendor-кода детекта �
 
 Релизная сборка: `$PY tools/build_app.py` + `$PY tools/build_dmg.py`
 (номер сборки растёт на каждой сборке, папки `v<версия>+b<NN>` не
-перезаписываются). Версия `0.1.0` принята владельцем после ручной
+перезаписываются). Версия `0.2.0` — stable-релиз (сборка b83): прокси
+камер всех поддержанных форматов, авто-определение карт, сквозная
+нумерация камер. Версия `0.1.0` принята владельцем после ручной
 проверки сборок b66–b72.
 
 ## Лицензия / License

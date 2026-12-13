@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __build__ = os.environ.get("STEADYCARD_BUILD_NUMBER", "").strip()
 
 

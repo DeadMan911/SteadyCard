@@ -17,7 +17,15 @@ from mediaingest.naming import MediaKind
 
 
 def test_version() -> None:
-    assert __version__.startswith("0.1.0")
+    """`version.py` is the single source; pyproject must mirror it and the
+    released line is a plain x.y.z (no ``-dev`` suffix on a stable build)."""
+    import re
+    import tomllib
+
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+    assert __version__ == declared
+    assert re.fullmatch(r"\d+\.\d+\.\d+", __version__)
 
 
 def test_i18n_system_mode_resolves() -> None:

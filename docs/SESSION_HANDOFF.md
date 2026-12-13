@@ -4,6 +4,25 @@
 > Стартовая сессия читает этот файл третьим — после `ARCHITECTURE.md` и
 > `PROMPT.md`.
 
+## 2026-12-13 — релиз 0.2.0 (stable, сборка b83)
+
+- Версия `0.2.0` в `version.py` (единый источник), `pyproject.toml` и
+  бейдже README; `test_version` теперь сверяет оба файла и требует
+  чистый `x.y.z` без `-dev`.
+- Артефакты `tools/builds/v0.2.0+b83/`:
+  `SteadyCard-0.2.0+b83.dmg` (42 МБ, sha256 `5c5919c7…46465f4f`),
+  `SteadyCard-0.2.0+b83.zip` (37 МБ, sha256 `1d6651b2…b9829d5`),
+  `SHA256SUMS.txt` (zip + dmg + бинарь + Info.plist).
+- Проверки: 221 тест, ruff/format/mypy чисто; `codesign --verify --deep
+  --strict` OK; `CFBundleShortVersionString` 0.2.0, `CFBundleVersion` 83;
+  `hdiutil verify` VALID; `unzip -t` OK; запуск из смонтированного DMG
+  (offscreen) OK; SHA256SUMS сошлись.
+- spctl на машине сборки отвечает `accepted` только из-за выключенного
+  Gatekeeper; подпись ad-hoc без нотаризации — на чистой машине первый
+  запуск через правый клик → «Открыть» (как в 0.1.0).
+- Тег `v0.2.0`. Публикация (GitHub-релиз, каналы) не выполнялась —
+  только по OK владельца через центр `Publisher`.
+
 ## 2026-12-13 — переименования UI и путь Resolve-прокси
 
 - Чекбоксы: «Формат DaVinci Resolve Studio» → «Формат DaVinci Resolve»,

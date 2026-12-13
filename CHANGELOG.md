@@ -6,6 +6,16 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ## [Unreleased / В разработке]
 
+## [0.2.0] — 2026-12-13
+
+Первый stable-релиз после 0.1.0: прокси камер всех поддержанных форматов
+(Sony, Canon, Panasonic, Nikon, GoPro, Insta360, DJI, Blackmagic),
+авто-определение карт по решению владельца, сквозная нумерация камер.
+Артефакты: `SteadyCard-0.2.0+b83.dmg` / `.zip` + `SHA256SUMS.txt`.
+First stable release after 0.1.0: camera proxies for every supported
+format, owner-decided card auto-detection, destination-wide camera
+numbering. Artifacts: `SteadyCard-0.2.0+b83.dmg` / `.zip` + `SHA256SUMS.txt`.
+
 ### Добавлено / Added
 
 - **RU:** чекбоксы переименованы по решению владельца: «Формат DaVinci
