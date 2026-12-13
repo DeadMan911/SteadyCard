@@ -8,6 +8,22 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ### Добавлено / Added
 
+- **RU:** чекбоксы переименованы по решению владельца: «Формат DaVinci
+  Resolve Studio» → «Формат DaVinci Resolve», «Авто-определение карты
+  памяти» → «Авто-определение карты» (EN: «DaVinci Resolve layout»,
+  «Auto-detect card»).
+- **EN:** checkbox labels shortened per the owner: "DaVinci Resolve
+  Studio layout" → "DaVinci Resolve layout", "Auto-detect memory cards" →
+  "Auto-detect card".
+- **RU:** в режиме «Формат DaVinci Resolve» превью-прокси `.lrv`/`.lrf`
+  (GoPro, Insta360, DJI, Akaso) копируются с расширением `.mp4`: Resolve
+  ищет прокси в подпапке `Proxy` рядом с мастером и сопоставляет по
+  базовому имени, а H.264 в MP4-контейнере открывается под именем `.mp4`.
+- **EN:** in the DaVinci Resolve layout, `.lrv`/`.lrf` preview proxies
+  (GoPro, Insta360, DJI, Akaso) are copied as `.mp4`: Resolve looks for
+  proxies in the `Proxy` subfolder next to the master and matches by base
+  name, while the H.264-in-MP4 preview opens under a plain `.mp4` name.
+
 - **RU (D51):** поддержка прокси-файлов камер по официальным источникам:
   Sony (`SUB`/`Sub` + `S03`/`S02`), Canon (`_Proxy`), Panasonic Lumix
   (`xxx_PRXY`), P2 (`CONTENTS/PROXY`), Nikon (`MP4` с именем `MOV`-мастера),
@@ -32,7 +48,7 @@ versions match GitHub releases (tags). Every release updates this file.
   later card keeps its number (ledger identity — serial, else vendor+model);
   existing folders and legacy destinations are never renumbered.
 - **RU (D49):** возвращено авто-определение карт памяти, но по решению владельца —
-  чекбокс «Авто-определение карты памяти» в блоке «Источник», по умолчанию выкл;
+  чекбокс «Авто-определение карты» в блоке «Источник», по умолчанию выкл;
   при включении выбор источника недоступен, каждая вставленная карта даёт своё
   окно «только имя / Отмена» (несколько карт — очередь окон), а в правой панели
   появилась кнопка «Извлечь карту» с подтверждением «Карта «…» извлечена».

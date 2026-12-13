@@ -467,7 +467,7 @@ def test_insta360_lrv_maps_to_insv_master(tmp_path: Path) -> None:
     proxy = next(e for e in plan.entries if e.source.name == proxy_name)
     assert not master.is_proxy
     assert proxy.is_proxy and proxy.action == "copy"
-    assert proxy.dest == root / master.folder / "Proxy" / "VID_20250719_131555_00_012.lrv"
+    assert proxy.dest == root / master.folder / "Proxy" / "VID_20250719_131555_00_012.mp4"
 
 
 def test_gopro_gl_preview_pairs_with_gx_master(tmp_path: Path) -> None:
@@ -484,7 +484,7 @@ def test_gopro_gl_preview_pairs_with_gx_master(tmp_path: Path) -> None:
     proxy = next(e for e in plan.entries if e.source.name == "GL010001.LRV")
     assert not master.is_proxy and master.action == "copy"
     assert proxy.is_proxy and proxy.action == "copy"
-    assert proxy.dest == root / master.folder / "Proxy" / "GX010001.LRV"
+    assert proxy.dest == root / master.folder / "Proxy" / "GX010001.mp4"
 
 
 def test_p2_proxy_folder_same_stem_pairs_with_master(tmp_path: Path) -> None:

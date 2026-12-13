@@ -83,10 +83,10 @@ TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Дата"
 UI_STRINGS: tuple[str, ...] = (
     "НАЗНАЧЕНИЕ",
     "ИСТОЧНИК",
-    "Авто-определение карты памяти",
+    "Авто-определение карты",
     "Извлечь карту",
     "Ожидание карты памяти…",
-    "Авто-определение карты памяти выключено",
+    "Авто-определение карты выключено",
     "SteadyCard — карта памяти",
     "Обнаружена карта памяти",
     "Карта «{name}» извлечена",
@@ -113,7 +113,7 @@ UI_STRINGS: tuple[str, ...] = (
     "Проверять sha256 копий",
     "Сверка копий",
     "Проверять только размер",
-    "Формат DaVinci Resolve Studio",
+    "Формат DaVinci Resolve",
     "Прокси остаются на карте",
     "Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)",
     "Прокси: соседняя папка «<папка> SUB», имена без изменений",
@@ -567,7 +567,7 @@ class MainWindow(QMainWindow):
         # D49 (owner, 2026-12-13): opt-in automatic card detection.  ON =
         # the source picker is disabled and every inserted card raises its
         # own compact dialog (card name / Отмена), one per card in a queue.
-        self._auto_detect = QCheckBox(i18n.t("Авто-определение карты памяти"), card)
+        self._auto_detect = QCheckBox(i18n.t("Авто-определение карты"), card)
         self._auto_detect.setProperty("exclude", True)
         self._auto_detect.setChecked(self._settings.card_autodetect)
         self._auto_detect.toggled.connect(self._on_auto_detect_toggled)
@@ -590,7 +590,7 @@ class MainWindow(QMainWindow):
         self._copy_proxy.setChecked(self._settings.copy_proxy)
         self._copy_proxy.toggled.connect(self._on_copy_proxy_toggled)
         proxy_lay.addWidget(self._copy_proxy)
-        self._proxy_resolve = QCheckBox(i18n.t("Формат DaVinci Resolve Studio"), proxy_box)
+        self._proxy_resolve = QCheckBox(i18n.t("Формат DaVinci Resolve"), proxy_box)
         self._proxy_resolve.setProperty("exclude", True)
         self._proxy_resolve.setChecked(self._settings.proxy_resolve)
         self._proxy_resolve.setEnabled(self._settings.copy_proxy)
@@ -1106,7 +1106,7 @@ class MainWindow(QMainWindow):
                 self._dialog = None
             self._queue.clear()
             self._summary_dialog = None
-            self._status.setText(i18n.t("Авто-определение карты памяти выключено"))
+            self._status.setText(i18n.t("Авто-определение карты выключено"))
         self._update_flow_state()
 
     def _is_mounted_volume(self, path: Path) -> bool:
@@ -1563,13 +1563,13 @@ class MainWindow(QMainWindow):
         self._cancel_btn.setText(i18n.t("Отмена"))  # copy button text: flow state (D38)
         self._report_btn.setText(i18n.t("Отчёт"))
         self._eject_btn.setText(i18n.t("Извлечь карту"))
-        self._auto_detect.setText(i18n.t("Авто-определение карты памяти"))
+        self._auto_detect.setText(i18n.t("Авто-определение карты"))
         self._create_root_btn.setText(i18n.t("Создать…"))
         self._choose_root_btn.setText(i18n.t("Выбрать…"))
         self._card_pick.setText(i18n.t("Выбрать…"))
         self._proxy_caption.setText(i18n.t("Прокси (камеры)"))
         self._copy_proxy.setText(i18n.t("Переносить Proxy"))
-        self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve Studio"))
+        self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve"))
         self._verify_caption.setText(i18n.t("Сверка копий"))
         self._verify_sha_radio.setText(i18n.t("Проверять sha256 копий"))
         self._verify_size_radio.setText(i18n.t("Проверять только размер"))

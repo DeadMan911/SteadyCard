@@ -267,10 +267,12 @@ def test_dji_lrf_is_proxy_d19(tmp_path: Path) -> None:
     resolve = build_plan(card, root, proxy_mode="resolve")
     lrf = next(e for e in resolve.entries if e.source.name.endswith(".LRF"))
     assert lrf.action == "copy"
-    assert lrf.dest == root / "cam1 pocket4p dlog 4K" / "Proxy" / f"{stem}.LRF"
+    # D52: .LRF previews are H.264-in-MP4 — the proxy gets a plain .mp4 name
+    # (Resolve links by base name, so the extension is not part of the match).
+    assert lrf.dest == root / "cam1 pocket4p dlog 4K" / "Proxy" / f"{stem}.mp4"
     summary = execute_copy(resolve)
     assert summary.ok
-    assert (root / "cam1 pocket4p dlog 4K" / "Proxy" / f"{stem}.LRF").is_file()
+    assert (root / "cam1 pocket4p dlog 4K" / "Proxy" / f"{stem}.mp4").is_file()
 
 
 def test_djmd_identity_osmo_nano_360(tmp_path: Path) -> None:

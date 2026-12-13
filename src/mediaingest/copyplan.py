@@ -65,6 +65,12 @@ LEGACY_LEDGER_NAME: str = "_mediaingest_ledger.json"
 LEGACY_REPORT_NAME: str = "_mediaingest_report.txt"
 _LEDGER_VERSION: int = 1
 
+# Resolve mode is a rename, so the proxy may also get a decodable extension:
+# ``.lrv``/``.lrf`` previews are H.264 in an MP4 container and open under a
+# plain MP4 name (community-verified; no official statement).  Resolve links
+# proxies by base name, so the extension never takes part in the match.
+_RESOLVE_PROXY_SUFFIX: dict[str, str] = {".lrv": ".mp4", ".lrf": ".mp4"}
+
 # Media suffixes live in headers (single source: .osv/.lrf/.braw included).
 
 
@@ -473,7 +479,12 @@ def _proxy_entries(
         else:
             if proxy_mode == "resolve":
                 dest_dir = root / folder / "Proxy"
-                name = f"{master_stem}{profile.path.suffix}"
+                # Resolve links by base name (extension ignored) but must be
+                # able to *decode* the file: .lrf/.lrv previews are H.264 in an
+                # MP4 container and Resolve only opens them under a plain MP4
+                # name (community-verified; no official statement).
+                suffix = _RESOLVE_PROXY_SUFFIX.get(profile.path.suffix.lower(), profile.path.suffix)
+                name = f"{master_stem}{suffix}"
             else:
                 dest_dir = root / f"{folder} SUB"
                 name = profile.path.name
