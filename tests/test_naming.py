@@ -289,6 +289,9 @@ def test_d50_legacy_destination_is_never_renumbered() -> None:
         ("/card/DCIM/DJI_0001.LRF", "DJI_0001"),
         # Blackmagic: camera proxy .m4v (URSA Cine production guide)
         ("/card/Proxy/A001_0101.m4v", "A001_0101"),
+        # Blackmagic Proxy Generator: .mov (ProRes) / .mp4 (H.264) in Proxy
+        ("/card/Proxy/A001_0101.mov", "A001_0101"),
+        ("/card/Proxy/A001_0101.mp4", "A001_0101"),
         # Insta360: LRV_ preview maps onto the VID_ master (lens digit differs)
         ("/card/DCIM/LRV_20250719_131555_01_012.lrv", "VID_20250719_131555_00_012"),
         ("/card/DCIM/LRV_20250719_131555_11_012.lrv", "VID_20250719_131555_10_012"),
@@ -324,6 +327,11 @@ def test_d51_nikon_same_name_proxy_needs_supported_mov_master() -> None:
     assert is_proxy_file(Path("/card/Proxy/A001.m4v"))
     assert is_proxy_file(Path("/card/A001.m4v"), {".m4v", ".braw"})
     assert not is_proxy_file(Path("/card/A001.m4v"), {".m4v"})
+    # Blackmagic Proxy Generator also writes .mov (ProRes) / .mp4 (H.264)
+    # next to the .braw master: same stem, same-folder rule.
+    assert is_proxy_file(Path("/card/A001.mov"), {".braw", ".mov"})
+    assert is_proxy_file(Path("/card/A001.mp4"), {".braw", ".mp4"})
+    assert not is_proxy_file(Path("/card/A001.mov"), {".mov"})
 
 
 def test_d51_gopro_chaptered_preview_maps_to_gx_gh() -> None:

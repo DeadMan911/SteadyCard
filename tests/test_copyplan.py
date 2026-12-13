@@ -13,6 +13,7 @@ from mediaingest import copyplan
 from mediaingest.copyplan import CopyError, build_plan, check_free_space, execute_copy
 
 from .conftest import (
+    make_braw_bytes,
     make_dji_mp4_bytes,
     make_djmd_bytes,
     make_djmd_mp4_bytes,
@@ -485,6 +486,29 @@ def test_gopro_gl_preview_pairs_with_gx_master(tmp_path: Path) -> None:
     assert not master.is_proxy and master.action == "copy"
     assert proxy.is_proxy and proxy.action == "copy"
     assert proxy.dest == root / master.folder / "Proxy" / "GX010001.mp4"
+
+
+def test_blackmagic_proxy_generator_mov_and_mp4_pair_with_braw(tmp_path: Path) -> None:
+    """Blackmagic Proxy Generator writes ProRes ``.mov`` (and H.264 ``.mp4``)
+    into a ``Proxy`` subfolder; both pair with the same-stem ``.braw`` master
+    and land in the Resolve layout under the master name."""
+    card = tmp_path / "card"
+    (card / "Proxy").mkdir(parents=True)
+    (card / "A001_0101.braw").write_bytes(make_braw_bytes())
+    (card / "Proxy" / "A001_0101.mov").write_bytes(make_gopro_mov_bytes())
+    (card / "Proxy" / "A001_0102.mp4").write_bytes(make_dji_mp4_bytes())
+    (card / "A001_0102.braw").write_bytes(make_braw_bytes())
+    root = tmp_path / "root"
+    plan = build_plan(card, root, proxy_mode="resolve")
+    master = next(e for e in plan.entries if e.source.name == "A001_0101.braw")
+    mov = next(e for e in plan.entries if e.source.name == "A001_0101.mov")
+    mp4 = next(e for e in plan.entries if e.source.name == "A001_0102.mp4")
+    assert not master.is_proxy and master.action == "copy"
+    assert mov.is_proxy and mov.action == "copy"
+    assert mov.dest == root / master.folder / "Proxy" / "A001_0101.mov"
+    assert mp4.is_proxy and mp4.action == "copy"
+    assert mp4.dest.parent == root / master.folder / "Proxy"
+    assert mp4.dest.name == "A001_0102.mp4"
 
 
 def test_p2_proxy_folder_same_stem_pairs_with_master(tmp_path: Path) -> None:

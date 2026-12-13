@@ -15,6 +15,18 @@ versions match GitHub releases (tags). Every release updates this file.
 - **EN:** checkbox labels shortened per the owner: "DaVinci Resolve
   Studio layout" → "DaVinci Resolve layout", "Auto-detect memory cards" →
   "Auto-detect card".
+- **RU:** Blackmagic: прокси Blackmagic Proxy Generator в формате `.mov`
+  (ProRes Proxy/LT) и `.mp4` (H.264/H.265) теперь распознаются и
+  привязываются к одноимённому `.braw`-мастеру (правило той же папки;
+  `.m4v` URSA Cine остаётся). Заодно уточнено, что переименование
+  `.lrv`/`.lrf` → `.mp4` — только расширение: байты копируются 1:1,
+  контейнер приложение не меняет (remux/transcode не делает).
+- **EN:** Blackmagic: Blackmagic Proxy Generator proxies in `.mov`
+  (ProRes Proxy/LT) and `.mp4` (H.264/H.265) are now detected and paired
+  with the same-stem `.braw` master (same-folder rule; URSA Cine `.m4v`
+  stays). Also clarified that the `.lrv`/`.lrf` → `.mp4` rename touches
+  only the extension: bytes are copied 1:1, the app never remuxes or
+  transcodes the container.
 - **RU:** в режиме «Формат DaVinci Resolve» превью-прокси `.lrv`/`.lrf`
   (GoPro, Insta360, DJI, Akaso) копируются с расширением `.mp4`: Resolve
   ищет прокси в подпапке `Proxy` рядом с мастером и сопоставляет по

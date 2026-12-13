@@ -75,8 +75,11 @@ def is_proxy_file(path: Path, sibling_suffixes: Iterable[str] | None = None) -> 
       ``LRV_…`` ↔ ``VID_…`` and ``PRO_LRV_…`` ↔ ``PRO_VID_…``, see
       :func:`proxy_master_stems`).
     * DJI — ``.LRF`` low-res preview of the same-stem clip (D19).
-    * Blackmagic — camera proxies are ``.m4v`` in a ``Proxy`` folder or next
-      to their ``.braw`` master (URSA Cine production guide).
+    * Blackmagic — camera proxies may be ``.m4v`` in a ``Proxy`` folder or
+      next to their ``.braw`` master (URSA Cine production guide); the
+      Blackmagic Proxy Generator writes the usual ``Proxy`` subfolder too and
+      its output is ``.mov`` (ProRes Proxy/LT) or ``.mp4``/``.m4v``
+      (H.264/H.265) — all of them pair with the same-stem ``.braw`` master.
 
     ``sibling_suffixes`` feeds the same-stem conventions that need the
     card listing (name, not I/O, so this module stays pure): the suffixes
@@ -120,7 +123,9 @@ _GOPRO_CHAPTER_PREFIXES: Final[dict[str, tuple[str, ...]]] = {"gl": ("gx", "gh")
 # on purpose — their low-res companion must not vanish from the plan.
 _PROXY_BY_MASTER_SUFFIX: Final[dict[str, frozenset[str]]] = {
     ".mov": frozenset({".mp4"}),
-    ".braw": frozenset({".m4v"}),
+    # Blackmagic Proxy Generator: ProRes Proxy/LT → .mov, H.264/H.265 →
+    # .mp4, camera-side URSA Cine proxies → .m4v; master is the .braw.
+    ".braw": frozenset({".m4v", ".mov", ".mp4"}),
 }
 
 

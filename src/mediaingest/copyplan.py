@@ -69,6 +69,7 @@ _LEDGER_VERSION: int = 1
 # ``.lrv``/``.lrf`` previews are H.264 in an MP4 container and open under a
 # plain MP4 name (community-verified; no official statement).  Resolve links
 # proxies by base name, so the extension never takes part in the match.
+# Renaming only — the bytes are copied 1:1 (no remux/transcode).
 _RESOLVE_PROXY_SUFFIX: dict[str, str] = {".lrv": ".mp4", ".lrf": ".mp4"}
 
 # Media suffixes live in headers (single source: .osv/.lrf/.braw included).
