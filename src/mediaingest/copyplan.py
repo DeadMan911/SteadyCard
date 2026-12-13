@@ -31,6 +31,7 @@ from .headers import MEDIA_SUFFIXES, ProbeResult, probe_file
 from .naming import (
     DeviceKey,
     MediaKind,
+    device_identity,
     folder_name,
     group_key,
     is_proxy_file,
@@ -82,6 +83,7 @@ class PlanEntry:
     device_label: str = "unknown"  # short model token for the plan table
     is_proxy: bool = False  # camera proxy (Sony SUB / S<NN> tail)
     serial: str | None = None  # D41: body serial (ledgered for numbering)
+    identity: str | None = None  # D50: global camera identity (ledgered)
     record_date: str | None = None  # D46: date for the plan-table «Дата» column (display only)
 
 
@@ -148,12 +150,15 @@ def build_plan(
         # D41 (owner): destination-aware numbering — a body already in this
         # destination keeps its folder number; a new same-model body gets
         # the next free one for its folder suffix.
-        existing_numbers, serial_numbers, folder_owners = _destination_numbering(root, ledger)
+        existing_numbers, serial_numbers, folder_owners, identity_numbers = _destination_numbering(
+            root, ledger
+        )
         folders_by_key = plan_folders(
             [r.profile for r in probed],
             existing=existing_numbers,
             serial_numbers=serial_numbers,
             folder_owners=folder_owners,
+            identity_numbers=identity_numbers,
         )
         # D45 (owner): recorders whose scene/serial cannot prove the body
         # (identical defaults) take an accumulating per-source batch number.
@@ -204,6 +209,7 @@ def build_plan(
             unknown_reasons=result.unknown_reasons,
             device_label=model_token(profile.device.model),
             serial=profile.device.serial,  # D41: body identity for the ledger
+            identity=device_identity(profile.device),  # D50: same camera, other card
             record_date=_display_date(profile.path, profile.record_date),
         )
         plan.entries.append(entry)
@@ -223,6 +229,7 @@ def build_plan(
                     existing_names,
                     device,
                     serial=profile.device.serial,
+                    identity=device_identity(profile.device),
                 )
             )
         masters[profile.path.stem.lower()] = entry
@@ -382,6 +389,7 @@ def _proxy_entries(
                     device_label=model_token(profile.device.model),
                     is_proxy=True,
                     serial=profile.device.serial,
+                    identity=device_identity(profile.device),
                     record_date=_display_date(profile.path, profile.record_date),
                 )
             )
@@ -399,6 +407,7 @@ def _proxy_entries(
                     device_label=model_token(profile.device.model),
                     is_proxy=True,
                     serial=profile.device.serial,
+                    identity=device_identity(profile.device),
                     record_date=_display_date(profile.path, profile.record_date),
                 )
             )
@@ -432,6 +441,7 @@ def _proxy_entries(
             device_label=model_token(profile.device.model),
             is_proxy=True,
             serial=profile.device.serial,
+            identity=device_identity(profile.device),
             record_date=_display_date(profile.path, profile.record_date),
         )
         entries.append(entry)
@@ -449,6 +459,7 @@ def _sidecar_entries(
     existing_names: dict[Path, set[str]],
     device_label: str,
     serial: str | None = None,
+    identity: str | None = None,
 ) -> list[PlanEntry]:
     """Service XML files travelling with their video (same stem, same dir).
 
@@ -490,6 +501,7 @@ def _sidecar_entries(
                 is_sidecar=True,
                 device_label=device_label,
                 serial=serial,
+                identity=identity,
                 record_date=_display_date(sidecar, None),
             )
         )
@@ -733,6 +745,8 @@ def execute_copy(
             record["source_mtime_ns"] = entry.source.stat().st_mtime_ns
         if entry.serial:  # D41: body serial → cross-run folder numbering
             record["serial"] = entry.serial
+        if entry.identity:  # D50: global camera number across cards
+            record["identity"] = entry.identity
         if verify:
             record["sha256"] = digest
         ledger[rel] = record
@@ -866,16 +880,19 @@ def _destination_numbering(
     dict[tuple[str, str], set[int]],
     dict[str, int],
     dict[tuple[tuple[str, str], int], str],
+    dict[str, int],
 ]:
-    """Existing folder numbers + serial→number + folder ownership (D41).
+    """Existing folder numbers + serial→number + ownership + identity→number.
 
     Seeded from the destination's own contract folders and from ledger
-    targets (records carry the body serial since D41; older records simply
-    contribute their folder numbers via the directory listing).
+    targets (records carry the body serial since D41 and the global camera
+    identity since D50; older records simply contribute their folder numbers
+    via the directory listing).
     """
     existing: dict[tuple[str, str], set[int]] = {}
     serial_numbers: dict[str, int] = {}
     folder_owners: dict[tuple[tuple[str, str], int], str] = {}
+    identity_numbers: dict[str, int] = {}
     if root.is_dir():
         with contextlib.suppress(OSError):
             for child in root.iterdir():
@@ -886,15 +903,20 @@ def _destination_numbering(
                     existing.setdefault((match.group(1), match.group(3)), set()).add(int(match.group(2)))
     for rec in ledger.values():
         target = rec.get("target")
-        serial = rec.get("serial")
-        if not isinstance(target, str) or not isinstance(serial, str) or not serial:
+        if not isinstance(target, str):
             continue
         match = _FOLDER_NUMBER_RE.match(target.split("/", 1)[0])
-        if match is not None:
-            number = int(match.group(2))
+        if match is None:
+            continue
+        number = int(match.group(2))
+        serial = rec.get("serial")
+        if isinstance(serial, str) and serial:
             serial_numbers[serial] = number
             folder_owners[((match.group(1), match.group(3)), number)] = serial
-    return existing, serial_numbers, folder_owners
+        identity = rec.get("identity")
+        if isinstance(identity, str) and identity:
+            identity_numbers[identity] = number
+    return existing, serial_numbers, folder_owners, identity_numbers
 
 
 def _ledger_match(

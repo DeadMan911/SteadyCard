@@ -11,6 +11,7 @@ from mediaingest.naming import (
     FileProfile,
     MediaKind,
     assign_numbers,
+    device_identity,
     folder_name,
     gamma_short_token,
     group_key,
@@ -225,3 +226,39 @@ def test_different_channel_groups_render_same_name() -> None:
     folders = plan_folders(profiles)
     assert len(folders) == 2
     assert folders[group_key(profiles[0])] == folders[group_key(profiles[1])]
+
+
+def test_d50_new_model_takes_next_free_number() -> None:
+    """D50 (owner, 2026-12-13): destination folders form one camera
+    sequence — a new camera of another model takes cam2, not cam1."""
+    profiles = [_video("a.mp4", device=A7S3)]
+    folders = plan_folders(
+        profiles,
+        existing={("cam", "fx3 slog3 4K"): {1}},
+        identity_numbers={device_identity(FX3): 1},
+    )
+    assert folders == {group_key(profiles[0]): "cam2 ilmea7s3 slog3 4K"}
+
+
+def test_d50_known_camera_reuses_ledger_identity_number() -> None:
+    """D50: the same camera on another card keeps the number the ledger
+    recorded for its identity (here proven by serial)."""
+    profiles = [_video("a.mp4", device=FX3)]
+    identity = device_identity(FX3)
+    folders = plan_folders(
+        profiles,
+        existing={("cam", "fx3 slog3 4K"): {1, 3}},
+        identity_numbers={identity: 3},
+    )
+    assert folders == {group_key(profiles[0]): "cam3 fx3 slog3 4K"}
+
+
+def test_d50_legacy_destination_is_never_renumbered() -> None:
+    """D50: a destination with no recorded body identities (pre-D41 layout
+    or a lost ledger) keeps its plain first-appearance numbering."""
+    profiles = [_video("a.mp4"), _video("b.mp4", device=FX3_B)]
+    folders = plan_folders(profiles, existing={("cam", "fx3 slog3 4K"): {2, 3}})
+    assert folders == {
+        group_key(profiles[0]): "cam1 fx3 slog3 4K",
+        group_key(profiles[1]): "cam2 fx3 slog3 4K",
+    }

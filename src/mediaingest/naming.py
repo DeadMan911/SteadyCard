@@ -29,6 +29,7 @@ __all__ = [
     "FileProfile",
     "MediaKind",
     "assign_numbers",
+    "device_identity",
     "folder_name",
     "gamma_short_token",
     "group_key",
@@ -271,6 +272,19 @@ def assign_numbers(profiles: list[FileProfile]) -> dict[DeviceKey, int]:
     return numbers
 
 
+def device_identity(device: DeviceKey) -> str:
+    """Stable camera identity for global folder numbering (D50).
+
+    Owner decision 2026-12-13: every new camera takes the next number in the
+    destination (cam1, cam2, …), while the same camera on another card keeps
+    its number.  A proven serial is the identity; without one the only honest
+    evidence is vendor+model — two serial-less bodies of one model cannot be
+    told apart and share a folder (documented limitation, never a guess).
+    """
+    base = f"{device.role}|{device.vendor or ''}|{device.model}"
+    return f"{base}|{device.serial}" if device.serial else base
+
+
 def _folder_key(profile: FileProfile) -> tuple[str, str]:
     """(prefix, suffix) of a folder name with the number stripped (D41)."""
     name = folder_name(profile, 1)
@@ -283,6 +297,7 @@ def plan_folders(
     existing: dict[tuple[str, str], set[int]] | None = None,
     serial_numbers: dict[str, int] | None = None,
     folder_owners: dict[tuple[tuple[str, str], int], str] | None = None,
+    identity_numbers: dict[str, int] | None = None,
 ) -> dict[tuple[DeviceKey, str, str, str], str]:
     """Map each group key to its folder name (representative = first file seen).
 
@@ -291,13 +306,16 @@ def plan_folders(
     (prefix, suffix) of already-present destination folders to their numbers;
     ``serial_numbers`` maps body serials recorded in the destination ledger
     to the number they already own there; ``folder_owners`` maps
-    ((prefix, suffix), number) to the serial proven to own that folder.  A
-    known serial reuses its number; a new serial bumps past a folder proven
-    to belong to a different body; anything unproven keeps today's plain
-    first-appearance numbering (legacy destinations without serials are
-    never renumbered underfoot).
+    ((prefix, suffix), number) to the serial proven to own that folder.
+
+    D50 (owner, 2026-12-13): numbers form ONE global camera sequence in the
+    destination — any new camera takes the next free number (cam1, cam2,
+    cam3 …) regardless of its model, and the same camera on another card
+    keeps its number (``identity_numbers`` from the ledger, serial or
+    vendor+model).  Legacy destinations without recorded identities keep a
+    serial-less body on the single matching folder instead of duplicating it.
     """
-    numbers = _assign_numbers(profiles, existing, serial_numbers, folder_owners)
+    numbers = _assign_numbers(profiles, existing, serial_numbers, folder_owners, identity_numbers)
     folders: dict[tuple[DeviceKey, str, str, str], str] = {}
     for profile in profiles:
         key = group_key(profile)
@@ -311,11 +329,18 @@ def _assign_numbers(
     existing: dict[tuple[str, str], set[int]] | None,
     serial_numbers: dict[str, int] | None,
     folder_owners: dict[tuple[tuple[str, str], int], str] | None,
+    identity_numbers: dict[str, int] | None,
 ) -> dict[DeviceKey, int]:
     if existing is None:
         return assign_numbers(profiles)
     serial_numbers = serial_numbers or {}
     folder_owners = folder_owners or {}
+    identity_numbers = identity_numbers or {}
+    if not identity_numbers and not serial_numbers:
+        # D50: a destination that recorded no body identity at all (pre-D41
+        # layout, or a lost ledger) is legacy — keep its plain first-appearance
+        # numbering instead of shifting existing folders to a new sequence.
+        return assign_numbers(profiles)
     # representative (first-seen) profile per device, in first-appearance order
     reps: list[FileProfile] = []
     seen: set[DeviceKey] = set()
@@ -323,35 +348,34 @@ def _assign_numbers(
         if profile.device not in seen:
             seen.add(profile.device)
             reps.append(profile)
-    used: dict[tuple[str, str], set[int]] = {k: set(v) for k, v in existing.items()}
-    # numbers this plan's known bodies will reuse — globals must not land on them
-    reserved: dict[tuple[str, str], set[int]] = {}
-    for rep in reps:
-        serial = rep.device.serial
-        if serial is not None and serial in serial_numbers:
-            reserved.setdefault(_folder_key(rep), set()).add(serial_numbers[serial])
+    # D50: one global sequence — numbers already on disk and numbers this
+    # plan's known bodies will reuse are off limits for a *new* camera.
+    used: set[int] = {n for nums in existing.values() for n in nums}
+    reserved: set[int] = set(serial_numbers.values()) | set(identity_numbers.values())
+    counter = max(used, default=0) + 1
     numbers: dict[DeviceKey, int] = {}
-    assigned: dict[tuple[str, str], set[int]] = {}
-    counter = 1
     for rep in reps:
         key = _folder_key(rep)
+        ident = device_identity(rep.device)
         serial = rep.device.serial
-        if serial is not None and serial in serial_numbers:
-            number = serial_numbers[serial]  # same body as a previous run
-        else:
+        number: int | None = None
+        if ident in identity_numbers:
+            number = identity_numbers[ident]  # same camera, another card (D50)
+        elif serial is not None and serial in serial_numbers:
+            number = serial_numbers[serial]  # body serial ledgered before D50
+        elif serial is None and rep.device.role != "rec":
+            # Legacy destination: no identity recorded, no serial → the card
+            # is the same model; reuse its single unowned folder if present.
+            for candidate in sorted(existing.get(key, set())):
+                if folder_owners.get((key, candidate)) is None:
+                    number = candidate
+                    break
+        if number is None:
             number = counter
-            while number in reserved.get(key, set()) or number in assigned.get(key, set()):
+            while number in used or number in reserved:
                 number += 1
-            owner = folder_owners.get((key, number))
-            if serial is not None and owner is not None and owner != serial:
-                # folder proven to belong to another body — take the next
-                # number free for this suffix (destination + this plan)
-                taken = used.get(key, set()) | assigned.get(key, set()) | reserved.get(key, set())
-                number = 1
-                while number in taken:
-                    number += 1
-            counter = max(counter, number + 1)
+            counter = number + 1
         numbers[rep.device] = number
-        used.setdefault(key, set()).add(number)
-        assigned.setdefault(key, set()).add(number)
+        used.add(number)
+        reserved.add(number)
     return numbers

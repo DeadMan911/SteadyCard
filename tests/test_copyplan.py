@@ -859,3 +859,48 @@ def test_generic_recorder_wav_without_scene_uses_batch_counter(tmp_path: Path) -
     assert plan_b.folders == ["rec2 unknown 24bit"]
     entry_b = next(e for e in plan_b.entries if e.source.name.endswith(".WAV"))
     assert entry_b.serial == "recorder#rec2" and entry_b.action == "copy"
+
+
+def _one_clip_card(base: Path, name: str, filename: str, *, model: str = "Pocket 4P", serial: str) -> Path:
+    card = base / name
+    (card / "DCIM" / "100MEDIA").mkdir(parents=True)
+    (card / "DCIM" / "100MEDIA" / filename).write_bytes(make_dji_mp4_bytes(model=model, serial=serial))
+    return card
+
+
+def test_d50_same_camera_next_card_keeps_its_number(tmp_path: Path) -> None:
+    """D50 (owner, 2026-12-13): a camera already numbered in the destination
+    keeps its folder when its next card arrives."""
+    root = tmp_path / "root"
+    first = _one_clip_card(tmp_path, "card-a", "DJI_0001.MP4", serial="ANHXP7B002CM9X2")
+    execute_copy(build_plan(first, root))
+    assert (root / "cam1 pocket4p dlog 4K" / "DJI_0001.MP4").is_file()
+
+    second = _one_clip_card(tmp_path, "card-b", "DJI_0009.MP4", serial="ANHXP7B002CM9X2")
+    plan = build_plan(second, root)
+    assert plan.folders == ["cam1 pocket4p dlog 4K"]
+    execute_copy(plan)
+    assert (root / "cam1 pocket4p dlog 4K" / "DJI_0009.MP4").is_file()
+    assert not (root / "cam2 pocket4p dlog 4K").exists()
+
+
+def test_d50_new_body_takes_next_number(tmp_path: Path) -> None:
+    """D50: a different body of the same model gets the next number."""
+    root = tmp_path / "root"
+    first = _one_clip_card(tmp_path, "card-a", "DJI_0001.MP4", serial="ANHXP7B002CM9X2")
+    execute_copy(build_plan(first, root))
+
+    second = _one_clip_card(tmp_path, "card-b", "DJI_0001.MP4", serial="ANHXP7B002CM9Y7")
+    plan = build_plan(second, root)
+    assert plan.folders == ["cam2 pocket4p dlog 4K"]
+
+
+def test_d50_new_camera_model_takes_next_number(tmp_path: Path) -> None:
+    """D50: numbering is one destination-wide sequence, not per model."""
+    root = tmp_path / "root"
+    first = _one_clip_card(tmp_path, "card-a", "DJI_0001.MP4", serial="ANHXP7B002CM9X2")
+    execute_copy(build_plan(first, root))
+
+    second = _one_clip_card(tmp_path, "card-b", "DJI_0001.MP4", model="Mavic 3", serial="A27ZN8M00CCCQP")
+    plan = build_plan(second, root)
+    assert plan.folders == ["cam2 mavic3 dlog 4K"]
