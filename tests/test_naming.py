@@ -18,6 +18,7 @@ from mediaingest.naming import (
     is_proxy_file,
     model_token,
     plan_folders,
+    proxy_master_stems,
     proxy_original_stem,
     resolution_class,
     sanitize_component,
@@ -323,3 +324,25 @@ def test_d51_nikon_same_name_proxy_needs_supported_mov_master() -> None:
     assert is_proxy_file(Path("/card/Proxy/A001.m4v"))
     assert is_proxy_file(Path("/card/A001.m4v"), {".m4v", ".braw"})
     assert not is_proxy_file(Path("/card/A001.m4v"), {".m4v"})
+
+
+def test_d51_gopro_chaptered_preview_maps_to_gx_gh() -> None:
+    """GoPro chapters the preview as ``GL`` while the master is ``GX`` (H.264)
+    or ``GH`` (HEVC) — Kdenlive's open-source ``externalproxies.rc`` lists the
+    same pairs; community sources agree."""
+    assert proxy_master_stems(Path("/card/DCIM/100GOPRO/GL010001.LRV")) == (
+        "GX010001",
+        "GH010001",
+        "GL010001",
+    )
+    assert proxy_original_stem(Path("GL010001.LRV")) == "GX010001"
+    # Non-chaptered clips keep the stem.
+    assert proxy_master_stems(Path("GOPR0001.LRV")) == ("GOPR0001",)
+
+
+def test_d51_insta360_pro_preview_maps_to_pro_master() -> None:
+    """Insta360 AcePro writes ``PRO_LRV_…`` for the preview of ``PRO_VID_…``
+    (Kdenlive ``externalproxies.rc``); regular clips use ``LRV_…``/``VID_…``."""
+    path = Path("PRO_LRV_20250719_131555_01_012.lrv")
+    assert proxy_original_stem(path) == "PRO_VID_20250719_131555_00_012"
+    assert proxy_master_stems(path)[-1] == "PRO_LRV_20250719_131555_01_012"

@@ -36,6 +36,7 @@ __all__ = [
     "group_key",
     "is_proxy_file",
     "is_sidecar_of",
+    "proxy_master_stems",
     "proxy_original_stem",
     "model_token",
     "plan_folders",
@@ -70,8 +71,9 @@ def is_proxy_file(path: Path, sibling_suffixes: Iterable[str] | None = None) -> 
       not probed by this tool, so their ``.MP4`` stays a master (no data
       loss).
     * GoPro / Insta360 — ``.LRV`` low-res proxy next to the clip (GoPro
-      ``GX010001.LRV`` ↔ ``GX010001.MP4``; Insta360 ``LRV_…`` ↔ ``VID_…``,
-      see :func:`proxy_original_stem`).
+      ``GL010001.LRV`` ↔ ``GX010001.MP4``/``GH010001.MP4``; Insta360
+      ``LRV_…`` ↔ ``VID_…`` and ``PRO_LRV_…`` ↔ ``PRO_VID_…``, see
+      :func:`proxy_master_stems`).
     * DJI — ``.LRF`` low-res preview of the same-stem clip (D19).
     * Blackmagic — camera proxies are ``.m4v`` in a ``Proxy`` folder or next
       to their ``.braw`` master (URSA Cine production guide).
@@ -106,8 +108,12 @@ _PROXY_TAIL_RE: Final = re.compile(r"S\d{2}$", re.IGNORECASE)
 _CANON_PROXY_STEM_RE: Final = re.compile(r"_proxy$", re.IGNORECASE)
 _LUMIX_PROXY_FOLDER_RE: Final = re.compile(r"_PRXY$", re.IGNORECASE)
 _LUMIX_CINE_FOLDER_RE: Final = re.compile(r"\d{3}S$", re.IGNORECASE)
-_INSTA360_PROXY_STEM_RE: Final = re.compile(r"LRV_(\d{8}_\d{6})_(\d{2})_(\d+)$", re.IGNORECASE)
+_INSTA360_PROXY_STEM_RE: Final = re.compile(r"(PRO_)?LRV_(\d{8}_\d{6})_(\d{2})_(\d+)$", re.IGNORECASE)
 _INSTA360_LENS_TO_MASTER: Final[dict[str, str]] = {"01": "00", "11": "10"}
+# GoPro chapters the low-res preview under a different letter than the master
+# (``GL010001.LRV`` ↔ ``GX010001.MP4`` H.264 / ``GH010001.MP4`` HEVC).
+# Open-source reference: Kdenlive ``data/externalproxies.rc`` (upstream).
+_GOPRO_CHAPTER_PREFIXES: Final[dict[str, tuple[str, ...]]] = {"gl": ("gx", "gh")}
 # Master suffix → proxy suffixes that share its stem in the same folder.
 # Nikon only: a same-stem ``.MOV`` master has a ``.MP4`` proxy (official
 # manual).  ``.NEV``/``.R3D`` masters are not ingested, so they are left out
@@ -118,21 +124,51 @@ _PROXY_BY_MASTER_SUFFIX: Final[dict[str, frozenset[str]]] = {
 }
 
 
+def proxy_master_stems(path: Path) -> tuple[str, ...]:
+    """Candidate master stems of a proxy, most specific first.
+
+    One stem is not always enough: GoPro chaptered proxies use ``GL`` for the
+    preview and ``GX``/``GH`` for the master, Insta360 uses ``LRV_`` vs
+    ``VID_`` (and ``PRO_LRV_`` vs ``PRO_VID_``).  The last candidate is always
+    the proxy's own stem, which covers same-name conventions (DJI, Canon,
+    Nikon, GOPR/GP).
+    """
+    stem = path.stem
+    candidates: list[str] = []
+    insta = _INSTA360_PROXY_STEM_RE.fullmatch(stem)
+    if insta is not None:
+        prefix, date, lens, seq = insta.groups()
+        master_lens = _INSTA360_LENS_TO_MASTER.get(lens, lens)
+        candidates.append(f"{prefix or ''}VID_{date}_{master_lens}_{seq}")
+    else:
+        canon = _CANON_PROXY_STEM_RE.sub("", stem)
+        candidates.append(_PROXY_TAIL_RE.sub("", canon))
+    if path.suffix.lower() == ".lrv" and stem[:2].lower() in _GOPRO_CHAPTER_PREFIXES:
+        upper = stem[:2].isupper()
+        chaptered = [
+            (master_prefix.upper() if upper else master_prefix) + stem[2:]
+            for master_prefix in _GOPRO_CHAPTER_PREFIXES[stem[:2].lower()]
+        ]
+        candidates[:0] = chaptered
+    candidates.append(stem)
+    unique: list[str] = []
+    for candidate in candidates:
+        if candidate and candidate not in unique:
+            unique.append(candidate)
+    return tuple(unique)
+
+
 def proxy_original_stem(path: Path) -> str:
     """Master-clip stem of a proxy (``Air9471S03`` → ``Air9471``).
 
     Insta360 maps the preview name to its master: the ``LRV_`` prefix and the
     lens digit differ (``LRV_20250719_131555_01_012.lrv`` ↔
-    ``VID_20250719_131555_00_012.insv``); GoPro/DJI/Canon keep the stem
-    (Canon loses its ``_Proxy`` tail).
+    ``VID_20250719_131555_00_012.insv``, ``PRO_LRV_…`` ↔ ``PRO_VID_…``);
+    GoPro keeps the digits and swaps ``GL`` for ``GX``/``GH``; Canon/DJI keep
+    the stem (Canon loses its ``_Proxy`` tail).  This returns the first
+    candidate — see :func:`proxy_master_stems` for the full list.
     """
-    insta = _INSTA360_PROXY_STEM_RE.fullmatch(path.stem)
-    if insta is not None:
-        date, lens, seq = insta.groups()
-        master_lens = _INSTA360_LENS_TO_MASTER.get(lens, lens)
-        return f"VID_{date}_{master_lens}_{seq}"
-    stem = _CANON_PROXY_STEM_RE.sub("", path.stem)
-    return _PROXY_TAIL_RE.sub("", stem)
+    return proxy_master_stems(path)[0]
 
 
 def is_sidecar_of(video: Path, candidate: Path) -> bool:

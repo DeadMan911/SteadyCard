@@ -16,6 +16,7 @@ from .conftest import (
     make_dji_mp4_bytes,
     make_djmd_bytes,
     make_djmd_mp4_bytes,
+    make_gopro_mov_bytes,
     make_insta360_v3_bytes,
     make_wav_bytes,
 )
@@ -467,6 +468,23 @@ def test_insta360_lrv_maps_to_insv_master(tmp_path: Path) -> None:
     assert not master.is_proxy
     assert proxy.is_proxy and proxy.action == "copy"
     assert proxy.dest == root / master.folder / "Proxy" / "VID_20250719_131555_00_012.lrv"
+
+
+def test_gopro_gl_preview_pairs_with_gx_master(tmp_path: Path) -> None:
+    """GoPro preview ``GL010001.LRV`` rides with the ``GX010001.MP4`` master;
+    Resolve mode names the proxy after the master (Kdenlive naming pairs)."""
+    card = tmp_path / "card"
+    gopro = card / "DCIM" / "100GOPRO"
+    gopro.mkdir(parents=True)
+    (gopro / "GX010001.MP4").write_bytes(make_gopro_mov_bytes())
+    (gopro / "GL010001.LRV").write_bytes(make_gopro_mov_bytes())
+    root = tmp_path / "root"
+    plan = build_plan(card, root, proxy_mode="resolve")
+    master = next(e for e in plan.entries if e.source.name == "GX010001.MP4")
+    proxy = next(e for e in plan.entries if e.source.name == "GL010001.LRV")
+    assert not master.is_proxy and master.action == "copy"
+    assert proxy.is_proxy and proxy.action == "copy"
+    assert proxy.dest == root / master.folder / "Proxy" / "GX010001.LRV"
 
 
 def test_p2_proxy_folder_same_stem_pairs_with_master(tmp_path: Path) -> None:

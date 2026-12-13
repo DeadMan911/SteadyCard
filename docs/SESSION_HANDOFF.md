@@ -8,10 +8,16 @@
 
 - Детект прокси расширен: Sony (`SUB`/`Sub` + `S<NN>`, живой образец), Canon
   (`_Proxy`), Panasonic Lumix (`xxx_PRXY` / CINE-папка), Panasonic P2
-  (`CONTENTS/PROXY`), Nikon (`MP4` рядом с `MOV`), GoPro (`LRV`), Insta360
-  (`LRV_…` → `VID_…`), DJI (`LRF`), Blackmagic (`.m4v` в `Proxy`).
-- Мастер ищется сначала в той же папке, затем по всей карте; без мастера —
-  честный `skip-proxy`. `.lrv` добавлен в видео-суффиксы.
+  (`CONTENTS/PROXY`), Nikon (`MP4` рядом с `MOV`), GoPro (`LRV`, включая
+  chaptered `GL…` ↔ `GX…`/`GH…`), Insta360 (`LRV_…` → `VID_…` и
+  `PRO_LRV_…` → `PRO_VID_…`), DJI (`LRF`), Blackmagic (`.m4v` в `Proxy`).
+- Мастер ищется по списку кандидатов стема (`proxy_master_stems`), сначала в
+  той же папке, затем по всей карте; без мастера — честный `skip-proxy`.
+  `.lrv` добавлен в видео-суффиксы.
+- Второй эшелон открытых источников: `externalproxies.rc` Kdenlive (GoPro
+  `GL`→`GX`/`GH`, Insta360 `PRO_LRV`, Akaso); Fujifilm — только форум
+  («имена + `P`», папка не подтверждена) → автодетект не включён
+  (NEEDS_SAMPLE), чтобы не потерять мастер.
 - Nikon-предел: `.NEV` не разбирается, поэтому `MP4` без `MOV`-мастера
   остаётся мастером (без потери данных). P2: точное имя прокси не
   подтверждено — NEEDS_SAMPLE.

@@ -38,7 +38,7 @@ from .naming import (
     is_sidecar_of,
     model_token,
     plan_folders,
-    proxy_original_stem,
+    proxy_master_stems,
 )
 
 __all__ = [
@@ -441,8 +441,14 @@ def _proxy_entries(
                 )
             )
             continue
-        master_stem = proxy_original_stem(profile.path).lower()
-        master = masters_by_dir.get((profile.path.parent, master_stem)) or masters.get(master_stem)
+        master_stem, master = "", None
+        for candidate in proxy_master_stems(profile.path):
+            master = masters_by_dir.get((profile.path.parent, candidate.lower())) or masters.get(
+                candidate.lower()
+            )
+            if master is not None:
+                master_stem = candidate
+                break
         if master is None:
             entries.append(
                 PlanEntry(
@@ -467,7 +473,7 @@ def _proxy_entries(
         else:
             if proxy_mode == "resolve":
                 dest_dir = root / folder / "Proxy"
-                name = f"{proxy_original_stem(profile.path)}{profile.path.suffix}"
+                name = f"{master_stem}{profile.path.suffix}"
             else:
                 dest_dir = root / f"{folder} SUB"
                 name = profile.path.name
