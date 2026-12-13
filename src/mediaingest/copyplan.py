@@ -132,11 +132,9 @@ def build_plan(
             datetime.strptime(date_filter, "%Y-%m-%d")
         except ValueError as exc:
             raise ValueError(f"--date expects YYYY-MM-DD, got: {date_filter}") from exc
-    files = sorted(
-        p
-        for p in card.rglob("*")
-        if p.is_file() and not p.name.startswith("._") and p.suffix.lower() in MEDIA_SUFFIXES
-    )
+    all_files = sorted(p for p in card.rglob("*") if p.is_file() and not p.name.startswith("._"))
+    files = [p for p in all_files if p.suffix.lower() in MEDIA_SUFFIXES]
+    sibling_suffixes = _sibling_suffixes(all_files)
     # D42 (owner): probing is the long pole of scan / destination re-plan —
     # report it file by file so the GUI bar moves instead of looking idle.
     probed: list[ProbeResult] = []
@@ -145,6 +143,7 @@ def build_plan(
         if probe_progress is not None:
             probe_progress(index + 1, len(files), path.name)
     probed = _inherit_audio_identity(probed)
+    proxy_paths = _proxy_paths(probed, sibling_suffixes)
     ledger = _load_ledger(root) if root is not None else {}
     if root is not None:
         # D41 (owner): destination-aware numbering — a body already in this
@@ -170,9 +169,10 @@ def build_plan(
 
     plan = CopyPlan(card=card, root=root)
     masters: dict[str, PlanEntry] = {}
+    masters_by_dir: dict[tuple[Path, str], PlanEntry] = {}
     for result in probed:
         profile = result.profile
-        if profile.kind is MediaKind.VIDEO and is_proxy_file(profile.path):
+        if profile.path in proxy_paths:
             continue  # proxies are planned in a second pass, against masters
         folder = folders_by_key[group_key(profile)]
         action, reason = "copy", None
@@ -233,7 +233,21 @@ def build_plan(
                 )
             )
         masters[profile.path.stem.lower()] = entry
-    plan.entries.extend(_proxy_entries(probed, plan, masters, root, proxy_mode, ledger, card, existing_names))
+        masters_by_dir[(profile.path.parent, profile.path.stem.lower())] = entry
+    plan.entries.extend(
+        _proxy_entries(
+            probed,
+            plan,
+            masters,
+            masters_by_dir,
+            root,
+            proxy_mode,
+            ledger,
+            card,
+            existing_names,
+            proxy_paths,
+        )
+    )
     return plan
 
 
@@ -353,15 +367,43 @@ def _inherit_audio_identity(probed: list[ProbeResult]) -> list[ProbeResult]:
     return out
 
 
+def _sibling_suffixes(files: list[Path]) -> dict[tuple[Path, str], set[str]]:
+    """Suffixes of all files sharing a stem in one folder (proxy-name proof).
+
+    Same-stem proxy conventions need the folder listing (Nikon ``.MP4`` next
+    to a ``.MOV`` master).  The card walk already enumerates every file, so
+    this map costs no extra I/O.
+    """
+    index: dict[tuple[Path, str], set[str]] = {}
+    for path in files:
+        index.setdefault((path.parent, path.stem.lower()), set()).add(path.suffix.lower())
+    return index
+
+
+def _proxy_paths(probed: list[ProbeResult], sibling_suffixes: dict[tuple[Path, str], set[str]]) -> set[Path]:
+    """Video paths that are proxies; folder/stem context resolved once."""
+    paths: set[Path] = set()
+    for result in probed:
+        profile = result.profile
+        if profile.kind is not MediaKind.VIDEO:
+            continue
+        siblings = sibling_suffixes.get((profile.path.parent, profile.path.stem.lower()))
+        if is_proxy_file(profile.path, siblings):
+            paths.add(profile.path)
+    return paths
+
+
 def _proxy_entries(
     probed: list[ProbeResult],
     plan: CopyPlan,
     masters: dict[str, PlanEntry],
+    masters_by_dir: dict[tuple[Path, str], PlanEntry],
     root: Path | None,
     proxy_mode: str,
     ledger: dict[str, dict[str, object]],
     card: Path,
     existing_names: dict[Path, set[str]],
+    proxy_paths: set[Path],
 ) -> list[PlanEntry]:
     """Second pass: proxies ride with their master clips (owner rule 2026-12-10).
 
@@ -370,11 +412,16 @@ def _proxy_entries(
     DaVinci Resolve Studio picks the proxies up (master name, proxy's own
     extension).  A proxy whose master is not on this card is skipped with a
     reason — renaming it would strand it without a master.
+
+    Master lookup prefers the same folder (Canon ``_Proxy``, Nikon/GoPro/DJI
+    same-name proxies) and falls back to a card-wide stem match (Sony ``SUB``,
+    Panasonic ``PROXY``/``_PRXY`` — the latter sits on the other card and stays
+    an orphan here).
     """
     entries: list[PlanEntry] = []
     for result in probed:
         profile = result.profile
-        if not (profile.kind is MediaKind.VIDEO and is_proxy_file(profile.path)):
+        if profile.path not in proxy_paths:
             continue
         size = _size_of(profile.path)
         if proxy_mode == "off":
@@ -394,7 +441,8 @@ def _proxy_entries(
                 )
             )
             continue
-        master = masters.get(proxy_original_stem(profile.path).lower())
+        master_stem = proxy_original_stem(profile.path).lower()
+        master = masters_by_dir.get((profile.path.parent, master_stem)) or masters.get(master_stem)
         if master is None:
             entries.append(
                 PlanEntry(

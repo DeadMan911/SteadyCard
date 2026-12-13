@@ -15,8 +15,10 @@ from mediaingest.naming import (
     folder_name,
     gamma_short_token,
     group_key,
+    is_proxy_file,
     model_token,
     plan_folders,
+    proxy_original_stem,
     resolution_class,
     sanitize_component,
 )
@@ -262,3 +264,62 @@ def test_d50_legacy_destination_is_never_renumbered() -> None:
         group_key(profiles[0]): "cam1 fx3 slog3 4K",
         group_key(profiles[1]): "cam2 fx3 slog3 4K",
     }
+
+
+# ---- D51 proxy conventions (official sources, 2026-12-13) -------------------
+
+
+@pytest.mark.parametrize(
+    ("proxy", "master_stem"),
+    [
+        # Sony: SUB/Sub folder + S<NN> tail (live XAVC-S; BRC-AM7 S03, VENICE S02)
+        ("/card/PRIVATE/M4ROOT/SUB/Air9471S03.MP4", "Air9471"),
+        ("/card/PRIVATE/XDROOT/SUB/C0001S02.MP4", "C0001"),
+        # Canon: "_Proxy" appended to the master stem (EOS R5 II / C400 / C80)
+        ("/card/DCIM/100CANON/MVI_1234_Proxy.MP4", "MVI_1234"),
+        # Panasonic P2: CONTENTS/PROXY folder
+        ("/card/CONTENTS/PROXY/0001AB.MP4", "0001AB"),
+        # Panasonic Lumix: xxx_PRXY folder on the other card (DC-GH7 manual)
+        ("/card/DCIM/100_PRXY/P1000001.MP4", "P1000001"),
+        ("/card/DCIM/100S/P1000001.MP4", "P1000001"),
+        # GoPro: .LRV low-res proxy, same stem
+        ("/card/DCIM/100GOPRO/GX010001.LRV", "GX010001"),
+        # DJI: .LRF preview, same stem (D19)
+        ("/card/DCIM/DJI_0001.LRF", "DJI_0001"),
+        # Blackmagic: camera proxy .m4v (URSA Cine production guide)
+        ("/card/Proxy/A001_0101.m4v", "A001_0101"),
+        # Insta360: LRV_ preview maps onto the VID_ master (lens digit differs)
+        ("/card/DCIM/LRV_20250719_131555_01_012.lrv", "VID_20250719_131555_00_012"),
+        ("/card/DCIM/LRV_20250719_131555_11_012.lrv", "VID_20250719_131555_10_012"),
+    ],
+)
+def test_d51_proxy_conventions(proxy: str, master_stem: str) -> None:
+    """Every officially documented proxy marker is a proxy and points to its
+    master stem; the proxies of the same take never become separate cameras."""
+    path = Path(proxy)
+    assert is_proxy_file(path)
+    assert proxy_original_stem(path) == master_stem
+
+
+def test_d51_masters_and_thumbnails_are_not_proxies() -> None:
+    for master in (
+        "/card/PRIVATE/M4ROOT/CLIP/Air9471.MP4",
+        "/card/DCIM/100CANON/MVI_1234.MP4",
+        "/card/DCIM/100GOPRO/GX010001.MP4",
+        "/card/DCIM/VID_20250719_131555_00_012.insv",
+    ):
+        assert not is_proxy_file(Path(master))
+
+
+def test_d51_nikon_same_name_proxy_needs_supported_mov_master() -> None:
+    """Nikon proxy .MP4 takes the master stem (official Z8 manual).  Only a
+    .MOV master is used: .NEV masters are not ingested, so their .MP4 must
+    stay a master instead of silently disappearing from the plan."""
+    proxy = Path("/card/DCIM/Z8_0001.MP4")
+    assert is_proxy_file(proxy, {".mp4", ".mov"})
+    assert not is_proxy_file(proxy, {".mp4", ".nev"})
+    assert not is_proxy_file(proxy, {".mp4", ".xml"})
+    # Blackmagic .m4v is a proxy only in a Proxy folder or beside the .braw.
+    assert is_proxy_file(Path("/card/Proxy/A001.m4v"))
+    assert is_proxy_file(Path("/card/A001.m4v"), {".m4v", ".braw"})
+    assert not is_proxy_file(Path("/card/A001.m4v"), {".m4v"})

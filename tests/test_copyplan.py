@@ -12,7 +12,13 @@ import pytest
 from mediaingest import copyplan
 from mediaingest.copyplan import CopyError, build_plan, check_free_space, execute_copy
 
-from .conftest import make_dji_mp4_bytes, make_djmd_bytes, make_djmd_mp4_bytes, make_wav_bytes
+from .conftest import (
+    make_dji_mp4_bytes,
+    make_djmd_bytes,
+    make_djmd_mp4_bytes,
+    make_insta360_v3_bytes,
+    make_wav_bytes,
+)
 
 
 def test_two_serials_two_folders(dji_card) -> None:
@@ -404,6 +410,81 @@ def test_orphan_proxy_is_skipped_with_reason(proxy_card: Path) -> None:
     orphan = next(e for e in plan.entries if e.source.name == "Air9999S03.MP4")
     assert orphan.action == "skip-proxy"
     assert "не найден" in (orphan.reason or "")
+
+
+# ---- D51: vendor proxy conventions on a card (official sources) -------------
+
+
+def test_canon_proxy_suffix_rides_with_master(tmp_path: Path) -> None:
+    """Canon writes ``<master>_Proxy.MP4`` (EOS R5 II / C400 / C80 manuals);
+    Resolve mode drops the suffix so the proxy carries the master name."""
+    card = tmp_path / "card"
+    canon = card / "DCIM" / "100CANON"
+    canon.mkdir(parents=True)
+    (canon / "MVI_0001.MP4").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9X2"))
+    (canon / "MVI_0001_Proxy.MP4").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9X2"))
+    root = tmp_path / "root"
+    plan = build_plan(card, root, proxy_mode="resolve")
+    master = next(e for e in plan.entries if e.source.name == "MVI_0001.MP4")
+    proxy = next(e for e in plan.entries if e.source.name == "MVI_0001_Proxy.MP4")
+    assert not master.is_proxy
+    assert proxy.is_proxy and proxy.action == "copy"
+    assert proxy.dest == root / master.folder / "Proxy" / "MVI_0001.MP4"
+
+
+def test_nikon_same_name_proxy_keeps_name_in_sub_mode(tmp_path: Path) -> None:
+    """Nikon proxy MP4 (same stem as the MOV master, Z8 manual) rides into the
+    ``SUB`` folder unchanged; the master stays the planned clip."""
+    card = tmp_path / "card"
+    dcim = card / "DCIM"
+    dcim.mkdir(parents=True)
+    (dcim / "Z8_0001.MOV").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9X2"))
+    (dcim / "Z8_0001.MP4").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9X2"))
+    root = tmp_path / "root"
+    plan = build_plan(card, root, proxy_mode="sub")
+    master = next(e for e in plan.entries if e.source.name == "Z8_0001.MOV")
+    proxy = next(e for e in plan.entries if e.source.name == "Z8_0001.MP4")
+    assert not master.is_proxy and master.action == "copy"
+    assert proxy.is_proxy and proxy.action == "copy"
+    assert proxy.dest == root / f"{master.folder} SUB" / "Z8_0001.MP4"
+    assert execute_copy(plan).ok
+
+
+def test_insta360_lrv_maps_to_insv_master(tmp_path: Path) -> None:
+    """Insta360 preview name differs from the master; the mapper resolves the
+    VID_ stem (official online manual naming, lens digit 01/11 → 00/10)."""
+    card = tmp_path / "card"
+    dcim = card / "DCIM"
+    dcim.mkdir(parents=True)
+    master_name = "VID_20250719_131555_00_012.insv"
+    proxy_name = "LRV_20250719_131555_01_012.lrv"
+    (dcim / master_name).write_bytes(make_insta360_v3_bytes())
+    (dcim / proxy_name).write_bytes(make_insta360_v3_bytes())
+    root = tmp_path / "root"
+    plan = build_plan(card, root, proxy_mode="resolve")
+    master = next(e for e in plan.entries if e.source.name == master_name)
+    proxy = next(e for e in plan.entries if e.source.name == proxy_name)
+    assert not master.is_proxy
+    assert proxy.is_proxy and proxy.action == "copy"
+    assert proxy.dest == root / master.folder / "Proxy" / "VID_20250719_131555_00_012.lrv"
+
+
+def test_p2_proxy_folder_same_stem_pairs_with_master(tmp_path: Path) -> None:
+    """P2 cards keep proxies in ``CONTENTS/PROXY`` (P2 card structure); a
+    same-stem master in ``CONTENTS/VIDEO`` is found card-wide."""
+    card = tmp_path / "card"
+    contents = card / "CONTENTS"
+    (contents / "VIDEO").mkdir(parents=True)
+    (contents / "PROXY").mkdir(parents=True)
+    (contents / "VIDEO" / "0001AB.MP4").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9X2"))
+    (contents / "PROXY" / "0001AB.MP4").write_bytes(make_dji_mp4_bytes(serial="ANHXP7B002CM9X2"))
+    root = tmp_path / "root"
+    plan = build_plan(card, root, proxy_mode="sub")
+    master = next(e for e in plan.entries if e.source == contents / "VIDEO" / "0001AB.MP4")
+    proxy = next(e for e in plan.entries if e.source == contents / "PROXY" / "0001AB.MP4")
+    assert not master.is_proxy and master.action == "copy"
+    assert proxy.is_proxy and proxy.action == "copy"
+    assert proxy.dest.parent.name.endswith(" SUB")
 
 
 # ---- live-card findings (Osmo 360, 2026-12-10) ------------------------------

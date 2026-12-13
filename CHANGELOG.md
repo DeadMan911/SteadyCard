@@ -8,6 +8,18 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ### Добавлено / Added
 
+- **RU (D51):** поддержка прокси-файлов камер по официальным источникам:
+  Sony (`SUB`/`Sub` + `S03`/`S02`), Canon (`_Proxy`), Panasonic Lumix
+  (`xxx_PRXY`), P2 (`CONTENTS/PROXY`), Nikon (`MP4` с именем `MOV`-мастера),
+  GoPro/Insta360 (`.LRV`, включая маппинг `LRV_…` → `VID_…`), DJI (`.LRF`),
+  Blackmagic (`.m4v` в `Proxy`). Мастер ищется в той же папке, затем по всей
+  карте; прокси без мастера честно пропускается с причиной.
+- **EN (D51):** camera proxy support from official sources: Sony
+  (`SUB`/`Sub` + `S03`/`S02`), Canon (`_Proxy`), Panasonic Lumix (`xxx_PRXY`),
+  P2 (`CONTENTS/PROXY`), Nikon (`MP4` sharing the `MOV` master stem),
+  GoPro/Insta360 (`.LRV`, with the `LRV_…` → `VID_…` mapping), DJI (`.LRF`),
+  Blackmagic (`.m4v` inside `Proxy`). The master is looked up in the same
+  folder first, then card-wide; an orphan proxy is skipped with a reason.
 - **RU (D50):** сквозная нумерация камер в назначении: каждая новая камера
   получает следующий номер (cam1, cam2, …) независимо от модели, а та же
   камера на следующей карте сохраняет свой номер (identity в ledger —

@@ -61,6 +61,7 @@ _VIDEO_SUFFIXES: Final = frozenset(
         ".braw",
         ".osv",
         ".lrf",
+        ".lrv",
         ".insv",
         ".insp",
     }

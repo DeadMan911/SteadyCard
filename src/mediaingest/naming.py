@@ -19,6 +19,7 @@ the metadata value (ILME-FX3 → ilmefx3).
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -48,29 +49,90 @@ _SLUG_STRIP: Final = re.compile(r"[^0-9a-z]+")
 _SIDECAR_TAIL_RE: Final = re.compile(r"(?:M\d+|[ _-]?\d+)?", re.IGNORECASE)
 
 
-def is_proxy_file(path: Path) -> bool:
+def is_proxy_file(path: Path, sibling_suffixes: Iterable[str] | None = None) -> bool:
     """Is this video a proxy (sub camera copy), not a master clip?
 
-    Live-verified (owner's Sony XAVC-S card, 2026-12-10): proxies live in a
-    ``SUB`` directory and carry an ``S<NN>`` name tail
-    (``Air9471S03.MP4`` ↔ original ``Air9471.MP4``).  Osmo 360 ``.LRF`` is
-    DJI's low-res preview file of the same-stem master (owner decision D19:
-    skipped unless proxy transfer is enabled).  Other vendors' proxy markers
-    stay NEEDS_SAMPLE.
+    Vendor conventions (official sources, verified 2026-12-13; see
+    ``docs/ARCHITECTURE.md`` D51):
+
+    * Sony — proxy in ``SUB``/``Sub`` (``M4ROOT``/``XDROOT``) with an
+      ``S<NN>`` clip-name tail: ``Air9471S03.MP4`` ↔ ``Air9471.MP4``
+      (live-verified on the owner's XAVC-S card; naming per Sony BRC-AM7
+      Help Guide — ``S03``; VENICE manual — ``S02``).
+    * Canon — ``_Proxy`` appended to the master stem (EOS R5 II, C400,
+      C80 manuals): ``MVI_1234_Proxy.MP4`` ↔ ``MVI_1234.MP4``.
+    * Panasonic Lumix — proxies in a sibling ``xxx_PRXY`` folder (or the
+      CINE-style ``<number>S`` folder) on the other card; the proxy file
+      name equals the master name (DC-GH7 manual).
+    * Panasonic P2 — proxies in ``CONTENTS/PROXY`` (P2 card structure).
+    * Nikon — proxy ``.MP4`` carries the master stem (official Z8 manual);
+      only a same-stem ``.MOV`` master is used here — ``.NEV`` masters are
+      not probed by this tool, so their ``.MP4`` stays a master (no data
+      loss).
+    * GoPro / Insta360 — ``.LRV`` low-res proxy next to the clip (GoPro
+      ``GX010001.LRV`` ↔ ``GX010001.MP4``; Insta360 ``LRV_…`` ↔ ``VID_…``,
+      see :func:`proxy_original_stem`).
+    * DJI — ``.LRF`` low-res preview of the same-stem clip (D19).
+    * Blackmagic — camera proxies are ``.m4v`` in a ``Proxy`` folder or next
+      to their ``.braw`` master (URSA Cine production guide).
+
+    ``sibling_suffixes`` feeds the same-stem conventions that need the
+    card listing (name, not I/O, so this module stays pure): the suffixes
+    of all files sharing the proxy stem in the same folder.
     """
-    if path.suffix.lower() == ".lrf":
+    suffix = path.suffix.lower()
+    if suffix in {".lrf", ".lrv"}:
         return True
-    if path.parent.name.upper() == "SUB":
+    parent = path.parent.name
+    if parent.upper() in {"SUB", "PROXY"}:
         return True
-    return bool(_PROXY_TAIL_RE.search(path.stem))
+    if _LUMIX_PROXY_FOLDER_RE.search(parent) or _LUMIX_CINE_FOLDER_RE.fullmatch(parent):
+        return True
+    if _PROXY_TAIL_RE.search(path.stem):
+        return True
+    if _CANON_PROXY_STEM_RE.search(path.stem):
+        return True
+    if _INSTA360_PROXY_STEM_RE.fullmatch(path.stem):
+        return True
+    if sibling_suffixes is not None:
+        siblings = {item.lower() for item in sibling_suffixes}
+        for master_suffix, proxy_suffixes in _PROXY_BY_MASTER_SUFFIX.items():
+            if suffix in proxy_suffixes and master_suffix in siblings:
+                return True
+    return False
 
 
 _PROXY_TAIL_RE: Final = re.compile(r"S\d{2}$", re.IGNORECASE)
+_CANON_PROXY_STEM_RE: Final = re.compile(r"_proxy$", re.IGNORECASE)
+_LUMIX_PROXY_FOLDER_RE: Final = re.compile(r"_PRXY$", re.IGNORECASE)
+_LUMIX_CINE_FOLDER_RE: Final = re.compile(r"\d{3}S$", re.IGNORECASE)
+_INSTA360_PROXY_STEM_RE: Final = re.compile(r"LRV_(\d{8}_\d{6})_(\d{2})_(\d+)$", re.IGNORECASE)
+_INSTA360_LENS_TO_MASTER: Final[dict[str, str]] = {"01": "00", "11": "10"}
+# Master suffix → proxy suffixes that share its stem in the same folder.
+# Nikon only: a same-stem ``.MOV`` master has a ``.MP4`` proxy (official
+# manual).  ``.NEV``/``.R3D`` masters are not ingested, so they are left out
+# on purpose — their low-res companion must not vanish from the plan.
+_PROXY_BY_MASTER_SUFFIX: Final[dict[str, frozenset[str]]] = {
+    ".mov": frozenset({".mp4"}),
+    ".braw": frozenset({".m4v"}),
+}
 
 
 def proxy_original_stem(path: Path) -> str:
-    """Master-clip stem of a proxy (``Air9471S03`` → ``Air9471``)."""
-    return _PROXY_TAIL_RE.sub("", path.stem)
+    """Master-clip stem of a proxy (``Air9471S03`` → ``Air9471``).
+
+    Insta360 maps the preview name to its master: the ``LRV_`` prefix and the
+    lens digit differ (``LRV_20250719_131555_01_012.lrv`` ↔
+    ``VID_20250719_131555_00_012.insv``); GoPro/DJI/Canon keep the stem
+    (Canon loses its ``_Proxy`` tail).
+    """
+    insta = _INSTA360_PROXY_STEM_RE.fullmatch(path.stem)
+    if insta is not None:
+        date, lens, seq = insta.groups()
+        master_lens = _INSTA360_LENS_TO_MASTER.get(lens, lens)
+        return f"VID_{date}_{master_lens}_{seq}"
+    stem = _CANON_PROXY_STEM_RE.sub("", path.stem)
+    return _PROXY_TAIL_RE.sub("", stem)
 
 
 def is_sidecar_of(video: Path, candidate: Path) -> bool:
