@@ -23,11 +23,12 @@
 
 Задачи:
 
-1. **Свой .venv** (`uv venv`, Python 3.12, PySide6 6.12, dev-зависимости из
-   `pyproject.toml`); до его создания использовать venv соседнего проекта —
-   только для чтения/прогонов, код соседа не трогать.
+1. **Свой .venv** (`uv venv`, Python 3.12, PySide6 6.9.3 — пин ради
+   минимальной ОС macOS 12 (D54), dev-зависимости из `pyproject.toml`);
+   до его создания использовать venv соседнего проекта — только для
+   чтения/прогонов, код соседа не трогать.
 2. **Vendor-копия детекта**: адаптировать `tools/sync_core.py` под источник
-   `../resolve-color-setup`, выполнить синк `detect/*` (sony, sony_scan,
+   `../steady-color`, выполнить синк `detect/*` (sony, sony_scan,
    dji, panasonic, bmd, colr, registry, boxes, qtmeta, capture_meta) с
    provenance-заголовками; `--check` после синка чист. Расхождения канона —
    только через синк, решения фиксировать в `docs/ARCHITECTURE.md` §8.
