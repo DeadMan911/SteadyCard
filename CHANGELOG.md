@@ -6,6 +6,28 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ## [Unreleased / В разработке]
 
+## [0.2.2] — 2026-12-14
+
+Минимальная ОС снижена до macOS 12 (было 26) — только за счёт пина GUI-зависимости.
+Minimum OS lowered to macOS 12 (was 26) — by pinning the GUI dependency only.
+
+### Изменено / Changed
+
+- **RU:** `PySide6` закреплён на `6.9.3`: колёса 6.12 собраны с `minos 26.0`
+  (весь бандл требовал macOS 26), у 6.9.3 максимальный `minos` по всем
+  Mach-O — `12.0`. Проверено `vtool` по всем 104 бинарям собранного бандла,
+  полным набором тестов и offscreen-прогоном GUI; `LSMinimumSystemVersion`
+  выставлен в `12.0`.
+- **EN:** `PySide6` pinned to `6.9.3`: the 6.12 wheels are built with
+  `minos 26.0` (the whole bundle required macOS 26), while 6.9.3 tops out at
+  `minos 12.0` across every Mach-O. Verified with `vtool` over all 104
+  binaries of the built bundle, the full test suite and an offscreen GUI run;
+  `LSMinimumSystemVersion` is now `12.0`.
+- **RU:** поведение приложения не менялось — тот же код, те же виджеты и
+  тема; в GUI-скриншоте расхождений нет.
+- **EN:** no application behaviour changed — same code, widgets and theme; the
+  GUI screenshot matches.
+
 ## [0.2.1] — 2026-12-14
 
 Синхронизация детекта с `../steady-color` (0.2.13, коммит `6ed09b6`).

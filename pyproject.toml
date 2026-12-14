@@ -1,17 +1,17 @@
 [project]
 name = "mediaingest"
-version = "0.2.1"
+version = "0.2.2"
 description = "Card ingest for macOS: sorts media-card files into device folders by proven container metadata"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []
 
 [project.optional-dependencies]
-# 6.12 = same line as the proven resolve-color-setup / gimbal-stability
-# environment (theme + GUI patterns live-tested on this machine). Frozen
-# bundle floor is set by PySide6 binaries: vtool over the b73 bundle shows
-# minos 26.0 → macOS 26+, Apple Silicon only (see docs/ARCHITECTURE.md).
-gui = ["PySide6>=6.12,<6.13"]
+# 6.9.3 pinned: PySide6 6.12 wheels are built with minos 26.0 (the whole
+# frozen bundle then needs macOS 26), while 6.9.3 carries minos 12.0 for every
+# Mach-O — verified with vtool on the built bundle, full test suite and
+# offscreen GUI run green (docs/ARCHITECTURE.md §2, D54).
+gui = ["PySide6==6.9.3"]
 dev = ["pytest>=8.0", "ruff>=0.17", "mypy>=1.11", "pyinstaller>=6.0", "cairosvg>=2.7"]
 
 [project.scripts]

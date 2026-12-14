@@ -1,7 +1,7 @@
 # SteadyCard
 
-[![version](https://img.shields.io/badge/version-0.2.1-blue)](CHANGELOG.md)
-[![platform](https://img.shields.io/badge/platform-macOS%2026%2B%20Apple%20Silicon-black)]()
+[![version](https://img.shields.io/badge/version-0.2.2-blue)](CHANGELOG.md)
+[![platform](https://img.shields.io/badge/platform-macOS%2012%2B%20Apple%20Silicon-black)]()
 [![python](https://img.shields.io/badge/python-3.12-blue)]()
 [![changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-7eaaeb)](CHANGELOG.md)
 
@@ -57,7 +57,7 @@ ledger и отчёте, не в имени папки.
 
 - [Releases](https://github.com/DeadMan911/SteadyCard/releases/latest):
   DMG с `SteadyCard.app` + пошаговая инструкция внутри образа.
-- Требования: **macOS 26+**, Apple Silicon (arm64). Python и Homebrew не нужны.
+- Требования: **macOS 12+ (Monterey или новее)**, Apple Silicon (arm64). Python и Homebrew не нужны.
 - Портативно: `.app` — самодостаточен (PyInstaller, Python и PySide6 внутри), запускается из любой папки без установки; настройки хранятся в стандартном месте macOS (QSettings), пользовательские данные приложение не трогает.
 - Подпись ad-hoc, без нотаризации: при первом запуске правый клик по
   приложению → «Открыть» → «Открыть» (или
@@ -100,10 +100,10 @@ $PY tools/sync_core.py --check     # дрейф vendor-кода детекта �
 
 Релизная сборка: `$PY tools/build_app.py` + `$PY tools/build_dmg.py`
 (номер сборки растёт на каждой сборке, папки `v<версия>+b<NN>` не
-перезаписываются). Версия `0.2.1` — текущая линия (детект гаммы
-синхронизирован со SteadyColor: Canon Log 2/3 и дроны DJI); в ней же
-прокси камер всех поддержанных форматов, авто-определение карт и сквозная
-нумерация камер из stable-релиза `0.2.0` (сборка b83). Версия `0.1.0`
+перезаписываются). Версия `0.2.2` — текущая линия: минимальная ОС
+опущена до macOS 12 (PySide6 6.9.3 вместо 6.12), плюс синхронизированный
+детект гаммы (Canon Log 2/3, дроны DJI), прокси камер всех поддержанных
+форматов, авто-определение карт и сквозная нумерация камер. Версия `0.1.0`
 принята владельцем после ручной проверки сборок b66–b72.
 
 ## Лицензия / License

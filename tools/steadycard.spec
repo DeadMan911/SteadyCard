@@ -113,9 +113,9 @@ app = BUNDLE(
         "CFBundleDisplayName": "SteadyCard",
         "CFBundleVersion": _BUILD,
         "CFBundleShortVersionString": _VERSION,
-        # 26.0: verified by vtool over every Mach-O in the b73 bundle —
-        # PySide6 6.12 dylibs carry minos 26.0, so 15.0 would lie.
-        "LSMinimumSystemVersion": "26.0",
+        # 12.0: verified by vtool over every Mach-O in the PySide6 6.9.3
+        # bundle — the highest minos is 12.0 (D54), so a lower value would lie.
+        "LSMinimumSystemVersion": "12.0",
         "NSHighResolutionCapable": True,
     },
 )
