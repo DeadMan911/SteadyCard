@@ -7,7 +7,7 @@ MediaIngest — macOS-приложение выгрузки карт памят�
 в папки по метаданным самого файла (устройство, gamma, разрешение, звук) в
 выбранный пользователем корень и копируются туда. Граница предмета:
 **перенос файлов с карт в организованную структуру до импорта в NLE** —
-не цвет в медиапуле Resolve (это домен соседнего `../resolve-color-setup`),
+не цвет в медиапуле Resolve (это домен соседнего `../steady-color`),
 не таймлайны, не гироскопы (это `../gimbal-stability`).
 
 Сценарий владельца: вставил карту → приложение подняло диалог → выбрал корень
@@ -20,7 +20,7 @@ MediaIngest — macOS-приложение выгрузки карт памят�
 3. Сначала сухой план (превью папок/файлов), копирование — только по явному подтверждению; мастер-копирование выключен по умолчанию.
 4. Корень съёмки фиксируется на запуск приложения; сменить его посреди сессии нельзя (защита от смешивания съемок). При новом запуске корень можно создать заново или выбрать готовый — ничего лежащего там не удаляется и не перезаписывается.
 
-## 2. Что переносится из ../resolve-color-setup (carry-over)
+## 2. Что переносится из ../steady-color (carry-over)
 
 Продукт выделен рядом с ColorSetup сознательно: детект метаданных там уже
 доказан на живых файлах, а здесь нужны те же поля плюс модель/серийник,
@@ -28,12 +28,12 @@ MediaIngest — macOS-приложение выгрузки карт памят�
 
 | Артефакт | Источник | Куда | Зачем |
 |---|---|---|---|
-| Детекторы gamma/primaries (`sony`, `sony_scan`, `dji`, `panasonic`, `bmd`, `colr`, `registry`, `boxes`, `qtmeta`, `capture_meta`) | `../resolve-color-setup/src/colorsetup/detect/` | `src/mediaingest/detect/` (vendor-копия) | gamma из тех же доказанных тегов; `capture_meta`/`qtmeta` — модель, серийник, WB/линза |
-| Синхронизация vendor-кода с provenance-заголовком | `../resolve-color-setup/tools/sync_core.py` | `tools/sync_core.py` | дрейф виден через `--check`, правки канона — только оттуда |
-| Тёмная тема Paseo (surface/accent/radius/QSS) | `../resolve-color-setup/src/colorsetup/app/theme.py` (уже vendor в этом проекте) | `src/mediaingest/app/theme.py` | единый визуальный язык приложений владельца |
-| Паттерн i18n (RU канон + EN оверлей, режим `system` по умолчанию, unknown-locale → EN) | `../resolve-color-setup/src/colorsetup/app/i18n.py` | `src/mediaingest/app/i18n.py` | уроки релизов 0.2.2–0.2.4 применимы сразу |
-| Дисциплина: src-layout, гейты, `PROMPT.md`/`AGENTS.md`/`docs`, Keep-a-Changelog | `../resolve-color-setup/` | корень проекта | структура и оформление «как положено» |
-| Synthetic-фабрики контейнеров для тестов | `../resolve-color-setup/tests/conftest.py` | `tests/` (адаптация) | тесты без живых карт; живые образцы — только read-only |
+| Детекторы gamma/primaries (`sony`, `sony_scan`, `dji`, `panasonic`, `bmd`, `canon`, `colr`, `registry`, `boxes`, `qtmeta`, `capture_meta`) | `../steady-color/src/steadycolor/detect/` | `src/mediaingest/detect/` (vendor-копия) | gamma из тех же доказанных тегов; `capture_meta`/`qtmeta` — модель, серийник, WB/линза |
+| Синхронизация vendor-кода с provenance-заголовком | `../steady-color/tools/sync_core.py` | `tools/sync_core.py` | дрейф виден через `--check`, правки канона — только оттуда |
+| Тёмная тема Paseo (surface/accent/radius/QSS) | `../steady-color/src/steadycolor/app/theme.py` (уже vendor в этом проекте) | `src/mediaingest/app/theme.py` | единый визуальный язык приложений владельца |
+| Паттерн i18n (RU канон + EN оверлей, режим `system` по умолчанию, unknown-locale → EN) | `../steady-color/src/steadycolor/app/i18n.py` | `src/mediaingest/app/i18n.py` | уроки релизов 0.2.2–0.2.4 применимы сразу |
+| Дисциплина: src-layout, гейты, `PROMPT.md`/`AGENTS.md`/`docs`, Keep-a-Changelog | `../steady-color/` | корень проекта | структура и оформление «как положено» |
+| Synthetic-фабрики контейнеров для тестов | `../steady-color/tests/conftest.py` | `tests/` (адаптация) | тесты без живых карт; живые образцы — только read-only |
 
 Зависимости ядра: **stdlib** (+ vendor-detect). GUI: **+ PySide6 6.12**.
 Никаких numpy/exiftool/внешних бинарей: заголовки читаются тем же box-парсером,
@@ -796,6 +796,26 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
      автодетект НЕ включён (ложное срабатывание исключило бы мастер из
      плана): NEEDS_SAMPLE. ARRI / RED / Z CAM / Canon Cinema / Leica /
      Sigma / Xiaomi / Samsung / Pixel — тоже NEEDS_SAMPLE.
+
+- D52 (превью-контейнеры в Resolve-раскладке, 2026-12-13): `.lrv`/`.lrf`
+  — это H.264 в MP4-контейнере, поэтому в режиме `resolve` они пишутся с
+  расширением `.mp4`. Это только переименование при копировании 1:1 —
+  remux/transcode приложение не делает.
+- D53 (синхронизация детекта с `../steady-color`, 2026-12-14): vendor-код
+  `detect/` обновлён до коммита `6ed09b6` (SteadyColor 0.2.13). Что даёт
+  SteadyCard: 1) **Canon** — новый детектор `canon.py` читает `uuid/CNOP`
+  MakerNotes (CNLG/CNLC, живые EOS R5 Mark II и C80): Canon Log 2/3
+  становятся доказанной гаммой, семейство `canon` — READY и включено по
+  умолчанию; `.crm` (Cinema RAW Light) — фиксированно Canon Log 2 по
+  документации вендора + живому назначению Resolve; Log off `[0, 0]` и
+  XF MXF честно остаются unknown; 2) **DJI** — цветовой режим дронов
+  (`stream(2).unit(2).mode(3|4)`, Mavic 3 Pro / O4P) больше не даёт ложный
+  D-Cinelike; 3) `detect()` глотает любое исключение детектора (один битый
+  файл не валит скан). Токены папок: Canon — generic-слаг доказанной
+  метки (`canonlog2`/`canonlog3`, без выдуманных коротких алиасов).
+  `tools/sync_core.py` переведён на источник `../steady-color`
+  (`canon.py` в списке), provenance-заголовок — `Vendored from
+  steady-color commit …`; `--check` чистый. Тестов: 223.
 
 Живые находки (карта Panasonic GH7 `/Volumes/LUMIX`, read-only, 2026-12-10):
 

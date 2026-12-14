@@ -1,4 +1,4 @@
-"""Vendored from resolve-color-setup commit de885dc
+"""Vendored from steady-color commit 6ed09b6
 (`src/steadycolor/detect/dji.py`, synced by tools/sync_core.py).
 """
 
@@ -98,11 +98,51 @@ def _fields(buf: bytes) -> Iterator[tuple[int, int, int | bytes]]:
             return
 
 
+def _varint1(buf: bytes) -> int | None:
+    """Field-1 varint of a nested message, or ``None``."""
+    for field, wire, value in _fields(buf):
+        if field == 1 and wire == 0 and isinstance(value, int):
+            return value
+    return None
+
+
+def _unit_mode(unit: bytes) -> int | None:
+    """Colour-mode enum inside a drone camera-unit descriptor.
+
+    The descriptor always carries camera strings (model / unit version,
+    verified on live Mavic 3 Pro and O4P samples) and exactly one tiny
+    ``field 1 varint`` message holding the enum; requiring the string
+    keeps unrelated 2-byte fields of other schemas out.
+    """
+    has_text = False
+    mode: int | None = None
+    for _field, wire, value in _fields(unit):
+        if wire != 2 or not isinstance(value, bytes):
+            continue
+        if any(0x20 <= b < 0x7F for b in value[:64]) and len(value) > 3:
+            has_text = True
+        elif len(value) == 2 and mode is None:
+            mode = _varint1(value)
+    if has_text and mode is not None:
+        return mode
+    return None
+
+
 def _color_mode(sample: bytes) -> int | None:
-    """``ProductMeta.stream_meta(2).color_mode(4).color_mode(1)``."""
+    """Colour-mode enum from the ``djmd`` sample, drone layouts first.
+
+    Osmo schema: ``ProductMeta.stream_meta(2).color_mode(4).color_mode(1)``.
+    Drone schemas: ``stream(2).unit(2).mode(3|4).color_mode(1)`` — the unit
+    descriptor is absent from Osmo files, so the layouts never collide.
+    """
     for field, wire, value in _fields(sample):
         if field != 2 or wire != 2 or not isinstance(value, bytes):
             continue
+        for stream_field, stream_wire, stream_value in _fields(value):
+            if stream_field == 2 and stream_wire == 2 and isinstance(stream_value, bytes):
+                mode = _unit_mode(stream_value)
+                if mode is not None:
+                    return mode
         for stream_field, stream_wire, stream_value in _fields(value):
             if stream_field != 4 or stream_wire != 2 or not isinstance(stream_value, bytes):
                 continue
@@ -167,9 +207,8 @@ def _djmd_sample(path: Path) -> bytes:
                 sizes = [default_size] * count
             else:
                 body = sizes_raw[12:]
-                sizes = [
-                    struct.unpack(">I", body[i : i + 4])[0] for i in range(0, min(len(body), 4 * count), 4)
-                ]
+                full = min(len(body) // 4, count)
+                sizes = [struct.unpack(">I", body[i * 4 : i * 4 + 4])[0] for i in range(full)]
             offsets: list[int] = []
             for tag, width in ((b"co64", 8), (b"stco", 4)):
                 chunk_offsets = children.get(tag)

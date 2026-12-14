@@ -1,4 +1,4 @@
-"""Vendored from resolve-color-setup commit de885dc
+"""Vendored from steady-color commit 6ed09b6
 (`src/steadycolor/detect/__init__.py`, synced by tools/sync_core.py).
 """
 
@@ -10,7 +10,7 @@ from typing import Final, Protocol
 
 from .registry import FAMILIES
 
-__all__ = ["Detection", "Detector", "REGISTRY", "detect", "register", "registry"]
+__all__ = ["Detection", "Detector", "detect", "register", "registry"]
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,7 @@ def detect(
     for det in active:
         try:
             result = det.detect(p)
-        except OSError:
+        except Exception:  # noqa: BLE001 - one broken file/detector must not kill the scan
             continue
         if result.detected:
             return result
@@ -85,6 +85,5 @@ from . import sony as _sony  # noqa: E402,F401,I001  isort: skip (priority)
 from . import panasonic as _panasonic  # noqa: E402,F401,I001  isort: skip
 from . import dji as _dji  # noqa: E402,F401,I001  isort: skip
 from . import bmd as _bmd  # noqa: E402,F401,I001  isort: skip
+from . import canon as _canon  # noqa: E402,F401,I001  isort: skip
 from . import colr as _colr  # noqa: E402,F401,I001  isort: skip (generic fallback, last)
-
-REGISTRY = registry

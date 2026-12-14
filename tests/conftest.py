@@ -128,6 +128,27 @@ def make_plain_mp4_bytes() -> bytes:
     )
 
 
+_CANON_UUID: bytes = bytes.fromhex("85c0b687820f11e08111f4ce462b6a48")
+
+
+def make_canon_xf_mp4_bytes(*, log_enabled: int = 1, log_enum: int = 2, gamut_enum: int = 1) -> bytes:
+    """Canon XF MP4 with the ``uuid``/``CNOP`` MakerNotes (CNLG/CNLC).
+
+    Live layout per SteadyColor (2026-12-14): ``[enabled, enum]`` pairs, enum
+    2 = Canon Log 2, 3 = Canon Log 3, ``[0, 0]`` = Log off; gamut enum 1 =
+    Cinema Gamut.
+    """
+    cnop = _box(
+        b"CNOP",
+        _box(b"CNLG", struct.pack(">II", log_enabled, log_enum))
+        + _box(b"CNLC", struct.pack(">II", 1, gamut_enum)),
+    )
+    uuid = _box(b"uuid", _CANON_UUID + cnop)
+    return (
+        _box(b"ftyp", b"isom") + _box(b"mdat", b"\x00" * 16) + _box(b"moov", uuid + _video_trak(1920, 1080))
+    )
+
+
 def make_braw_bytes(*, camera_type: str = "Blackmagic Pocket Cinema Camera 4K") -> bytes:
     """BRAW layout (live-verified in resolve-color-setup): wide+mdat head,
     tail-placed moov with the QuickTime mdta slate (no ftyp)."""

@@ -19,7 +19,11 @@ def test_ready_and_needs_sample_split() -> None:
     assert merged["gopro"].default_enabled is True
     assert merged["insta360"].status is FamilyStatus.READY  # INSV spec + live X4
     assert merged["insta360"].default_enabled is True
-    for family_id in ("nikon", "canon", "fujifilm"):
+    # Canon became READY 2026-12-14 (CNOP/CNLG live samples in SteadyColor);
+    # Nikon and Fujifilm still wait for a live sample.
+    assert merged["canon"].status is FamilyStatus.READY
+    assert merged["canon"].default_enabled is True
+    for family_id in ("nikon", "fujifilm"):
         assert merged[family_id].status is FamilyStatus.NEEDS_SAMPLE
         assert merged[family_id].default_enabled is False
 

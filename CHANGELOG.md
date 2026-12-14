@@ -6,6 +6,40 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ## [Unreleased / В разработке]
 
+## [0.2.1] — 2026-12-14
+
+Синхронизация детекта с `../steady-color` (0.2.13, коммит `6ed09b6`).
+Detection sync with `../steady-color` (0.2.13, commit `6ed09b6`).
+
+### Добавлено / Added
+
+- **RU:** Canon — новый детектор `uuid/CNOP` MakerNotes (CNLG/CNLC):
+  Canon Log 2/3 теперь определяются из файла (живые EOS R5 Mark II и C80 в
+  SteadyColor), семейство «Canon» включено по умолчанию; `.crm` (Cinema RAW
+  Light) — Canon Log 2 по документации вендора и живому назначению Resolve.
+- **EN:** Canon — new `uuid/CNOP` MakerNotes detector (CNLG/CNLC): Canon Log
+  2/3 are now read from the file (live EOS R5 Mark II and C80 samples in
+  SteadyColor), the Canon family is enabled by default; `.crm` (Cinema RAW
+  Light) resolves to Canon Log 2 per vendor docs and live Resolve import.
+
+### Исправлено / Fixed
+
+- **RU:** DJI-дроны (`stream(2).unit(2).mode(3|4)`) больше не дают ложный
+  D-Cinelike (Mavic 3 Pro / O4P); один битый файл или исключение детектора
+  больше не прерывает скан.
+- **EN:** DJI drones (`stream(2).unit(2).mode(3|4)`) no longer report a false
+  D-Cinelike (Mavic 3 Pro / O4P); one broken file or detector exception no
+  longer aborts the scan.
+
+### Изменено / Changed
+
+- **RU:** токены папок для Canon — generic-слаг доказанной метки
+  (`canonlog2`, `canonlog3`), без выдуманных коротких алиасов; Log off
+  `[0, 0]` и XF MXF честно остаются `unknown`.
+- **EN:** Canon folder tokens are the generic slug of the proven label
+  (`canonlog2`, `canonlog3`) — no invented aliases; Log off `[0, 0]` and XF
+  MXF honestly stay `unknown`.
+
 ## [0.2.0] — 2026-12-13
 
 Первый stable-релиз после 0.1.0: прокси камер всех поддержанных форматов

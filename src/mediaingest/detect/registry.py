@@ -1,4 +1,4 @@
-"""Vendored from resolve-color-setup commit de885dc
+"""Vendored from steady-color commit 6ed09b6
 (`src/steadycolor/detect/registry.py`, synced by tools/sync_core.py).
 """
 
@@ -36,9 +36,12 @@ FAMILIES: Mapping[str, FamilyInfo] = {
     # Panasonic: P2 ClipMain XML (GH7 V-Log) proven 2026-12-08.
     "panasonic": FamilyInfo("panasonic", "Panasonic", 1, FamilyStatus.READY, True),
     # colr/CICP: generic container colour tags (ISO/IEC 23001-8, QuickTime
-    # File Format) — Blackmagic .mov, Atomos, iPhone ProRes. Spec-derived,
-    # NOT verified on a live sample: detection only, mappings never write.
+    # File Format) — Blackmagic .mov, Atomos, iPhone ProRes. Spec-derived
+    # detector; the Rec.2020 SDR write mapping is live-verified (see
+    # docs/version-matrix.md §5.1), all other pairs skip.
     "colr": FamilyInfo("colr", "Теги контейнера", 1, FamilyStatus.READY, True),
-    "canon": FamilyInfo("canon", "Canon", 2, FamilyStatus.NEEDS_SAMPLE, False),
+    # Canon: uuid/CNOP CNLG+CNLC atoms in XF MP4 proven on live EOS R5 Mark II
+    # / C80 samples 2026-12-14 (MXF/CRM carry no decodable gamma metadata yet).
+    "canon": FamilyInfo("canon", "Canon", 1, FamilyStatus.READY, True),
     "fujifilm": FamilyInfo("fujifilm", "Fujifilm", 2, FamilyStatus.NEEDS_SAMPLE, False),
 }

@@ -11,6 +11,7 @@ from mediaingest.naming import MediaKind
 from .conftest import (
     make_apple_mov_bytes,
     make_braw_bytes,
+    make_canon_xf_mp4_bytes,
     make_dji_mp4_bytes,
     make_djmd_bytes,
     make_djmd_mp4_bytes,
@@ -645,3 +646,31 @@ def test_recorder_without_bext_stays_unknown(tmp_path: Path) -> None:
     assert result.profile.kind is MediaKind.AUDIO
     assert result.profile.device.vendor is None
     assert result.profile.device.model == "Unknown"
+
+
+# ---- Canon CNOP (synced from steady-color 2026-12-14) ----------------------
+
+
+def test_canon_cnop_log2_and_log3_are_proven(tmp_path: Path) -> None:
+    """Canon XF MP4 carries ``uuid/CNOP`` MakerNotes: CNLG enum 2/3 = Canon
+    Log 2/3 (live EOS R5 Mark II + C80, SteadyColor 0.2.13).  The folder token
+    is the generic slug of the proven label — no invented short alias."""
+    from mediaingest.naming import folder_name
+
+    log2 = tmp_path / "C001.MP4"
+    log2.write_bytes(make_canon_xf_mp4_bytes(log_enum=2))
+    res2 = probe_file(log2)
+    assert res2.profile.gamma_label == "canon-log2"
+    assert folder_name(res2.profile, 1) == "cam1 unknown canonlog2 FullHD"
+
+    log3 = tmp_path / "C002.MP4"
+    log3.write_bytes(make_canon_xf_mp4_bytes(log_enum=3))
+    assert probe_file(log3).profile.gamma_label == "canon-log3"
+
+
+def test_canon_log_off_stays_unknown(tmp_path: Path) -> None:
+    """``CNLG`` [0, 0] = Log off: the detector must not guess a gamma."""
+    path = tmp_path / "C003.MP4"
+    path.write_bytes(make_canon_xf_mp4_bytes(log_enabled=0, log_enum=0))
+    res = probe_file(path)
+    assert res.profile.gamma_label is None

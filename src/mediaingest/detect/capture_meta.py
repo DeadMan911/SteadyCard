@@ -1,4 +1,4 @@
-"""Vendored from resolve-color-setup commit de885dc
+"""Vendored from steady-color commit 6ed09b6
 (`src/steadycolor/detect/capture_meta.py`, synced by tools/sync_core.py).
 """
 

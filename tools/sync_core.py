@@ -1,9 +1,9 @@
-"""Sync vendored detector files from the canonical resolve-color-setup repo.
+"""Sync vendored detector files from the canonical steady-color repo.
 
 Usage:
     python tools/sync_core.py [--src /path/to/resolve-color-setup] [--check]
 
-Copies the ``detect/`` modules (proven on live files in ColorSetup) into
+Copies the ``detect/`` modules (proven on live files in SteadyColor) into
 this project with a provenance header (source commit), or with ``--check``
 only reports whether the bodies drifted (exit 1 on drift/missing).  The
 canonical detector code stays in resolve-color-setup; divergences must be
@@ -26,6 +26,7 @@ DETECT_FILES = [
     "__init__.py",
     "bmd.py",
     "boxes.py",
+    "canon.py",
     "capture_meta.py",
     "colr.py",
     "dji.py",
@@ -35,7 +36,7 @@ DETECT_FILES = [
     "sony.py",
     "sony_scan.py",
 ]
-_PROV_RE = re.compile(r'^"+Vendored from resolve-color-setup commit ([0-9a-f]+)', re.MULTILINE)
+_PROV_RE = re.compile(r'^"+Vendored from steady-color commit ([0-9a-f]+)', re.MULTILINE)
 
 
 def _head_commit(src: Path) -> str:
@@ -58,7 +59,7 @@ def _body(text: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--src", type=Path, default=ROOT.parent / "resolve-color-setup")
+    ap.add_argument("--src", type=Path, default=ROOT.parent / "steady-color")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     src_root: Path = args.src
@@ -87,7 +88,7 @@ def main() -> int:
                 drift += 1
             continue
         header = (
-            f'"""Vendored from resolve-color-setup commit {commit}\n'
+            f'"""Vendored from steady-color commit {commit}\n'
             f"(`{rel_src}`, synced by tools/sync_core.py).\n"
             '"""\n\n'
         )

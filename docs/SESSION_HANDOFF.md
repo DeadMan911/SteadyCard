@@ -4,6 +4,19 @@
 > Стартовая сессия читает этот файл третьим — после `ARCHITECTURE.md` и
 > `PROMPT.md`.
 
+## 2026-12-14 — синхронизация детекта с SteadyColor (D53)
+
+- `tools/sync_core.py` переведён на источник `../steady-color` (проект
+  переименован), в список добавлен `canon.py`, provenance — `Vendored from
+  steady-color commit …`; `--check` чистый (коммит `6ed09b6`, SteadyColor
+  0.2.13).
+- Что изменилось для SteadyCard: Canon (`uuid/CNOP` CNLG/CNLC) — Canon Log
+  2/3 доказаны живьём, семейство READY и включено по умолчанию; `.crm` —
+  Canon Log 2; DJI-дроны больше не дают ложный D-Cinelike; `detect()` не
+  падает на исключении одного детектора.
+- Токены папок Canon — `canonlog2`/`canonlog3` (generic-слаг, без
+  выдуманных алиасов). Тестов: 223. Версия 0.2.1, сборка b84.
+
 ## 2026-12-13 — релиз 0.2.0 (stable, сборка b83)
 
 - Версия `0.2.0` в `version.py` (единый источник), `pyproject.toml` и
