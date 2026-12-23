@@ -252,7 +252,8 @@ class _RowProgressDelegate(QStyledItemDelegate):
             # so cell backgrounds still show through evenly).
             fill = QColor(ACCENT)
             fill.setAlpha(46)
-            rect = option.rect
+            # PySide6 stubs omit QStyleOption.rect (exists in Qt since QStyleOptionViewItem).
+            rect: QRect = option.rect  # type: ignore[attr-defined]
             view = self.parent()
             segment = rect
             if isinstance(view, QTableWidget):
