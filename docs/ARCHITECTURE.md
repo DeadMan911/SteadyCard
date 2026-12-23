@@ -30,7 +30,7 @@ MediaIngest — macOS-приложение выгрузки карт памят�
 |---|---|---|---|
 | Детекторы gamma/primaries (`sony`, `sony_scan`, `dji`, `panasonic`, `bmd`, `canon`, `colr`, `registry`, `boxes`, `qtmeta`, `capture_meta`) | `../steady-color/src/steadycolor/detect/` | `src/mediaingest/detect/` (vendor-копия) | gamma из тех же доказанных тегов; `capture_meta`/`qtmeta` — модель, серийник, WB/линза |
 | Синхронизация vendor-кода с provenance-заголовком | `../steady-color/tools/sync_core.py` | `tools/sync_core.py` | дрейф виден через `--check`, правки канона — только оттуда |
-| Тёмная тема Paseo (surface/accent/radius/QSS) | `../steady-color/src/steadycolor/app/theme.py` (уже vendor в этом проекте) | `src/mediaingest/app/theme.py` | единый визуальный язык приложений владельца |
+| Тема и окно «Графит» (SteadyTakes 3.0.0 `15d77b1`; D55) | `../steady-color/src/steadycolor/app/{theme,steady_ui,icons}.py` | `src/mediaingest/app/{theme,steady_ui,icons}.py` | единый визуальный язык приложений владельца; файлы одинаковы в двух проектах |
 | Паттерн i18n (RU канон + EN оверлей, режим `system` по умолчанию, unknown-locale → EN) | `../steady-color/src/steadycolor/app/i18n.py` | `src/mediaingest/app/i18n.py` | уроки релизов 0.2.2–0.2.4 применимы сразу |
 | Дисциплина: src-layout, гейты, `PROMPT.md`/`AGENTS.md`/`docs`, Keep-a-Changelog | `../steady-color/` | корень проекта | структура и оформление «как положено» |
 | Synthetic-фабрики контейнеров для тестов | `../steady-color/tests/conftest.py` | `tests/` (адаптация) | тесты без живых карт; живые образцы — только read-only |
@@ -802,6 +802,14 @@ CLI-эквивалент: `mediaingest scan <path>` (сухой план), `copy
   — это H.264 в MP4-контейнере, поэтому в режиме `resolve` они пишутся с
   расширением `.mp4`. Это только переименование при копировании 1:1 —
   remux/transcode приложение не делает.
+- D55 (окно 1.0.0 «Графит», 2026-12-23): новое окно в стиле SteadyTakes 3.0
+  (`app/steady_ui.py`, `theme.py`, `icons.py`, новый значок): слева карта,
+  в центре план с крупными числами, справа назначение и одна главная кнопка;
+  язык, камеры, формат прокси и фильтр даты звука — в «Настройках». Файлы
+  окна/темы/иконок одинаковы в SteadyColor и SteadyCard (источник темы —
+  SteadyTakes 3.0.0 `15d77b1`). Копирование, имена папок, сверка и детект не
+  менялись (224 теста, minos ≤ 12.0). Снимки окна — `tools/capture_gui.py`;
+  ветка `feature/graphite-ui` слита и удалена. Сборка v1.0.0+b86.
 - D54 (минимальная ОС — macOS 12, 2026-12-14): бандл требовал macOS 26
   не из-за нашего кода (наш бинарь `minos 11.0`, Python — `macosx-11.0`,
   Qt-фреймворки — 14.4), а из-за колёс PySide6 6.12: все Python-биндинги
