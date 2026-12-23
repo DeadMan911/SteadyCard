@@ -1,6 +1,6 @@
 # SteadyCard
 
-[![version](https://img.shields.io/badge/version-0.2.2-blue)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-1.0.0-blue)](CHANGELOG.md)
 [![platform](https://img.shields.io/badge/platform-macOS%2012%2B%20Apple%20Silicon-black)]()
 [![python](https://img.shields.io/badge/python-3.12-blue)]()
 [![changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-7eaaeb)](CHANGELOG.md)
@@ -35,11 +35,11 @@ ledger и отчёте, не в имени папки.
 ## Скриншоты
 
 Главное окно: план виден до копирования — файл, устройство, дата, папка
-и статус («Готово к копированию» / «Уже скопировано»).
+и статус («Будет скопирован» / «Уже скопировано»).
 
 ![Главное окно SteadyCard](screenshots/main-window.png)
 
-Страница настроек: семейства детекта камер и фильтр даты аудио.
+Страница настроек: язык, камеры, формат прокси и фильтр даты аудио.
 
 ![Страница настроек](screenshots/settings.png)
 
@@ -71,7 +71,7 @@ ledger и отчёте, не в имени папки.
 
 ```bash
 uv venv --python 3.12 .venv          # или: python3.12 -m venv .venv
-.venv/bin/pip install -e ".[gui]"    # PySide6>=6.12,<6.13
+.venv/bin/pip install -e ".[gui]"    # PySide6 6.9.3
 .venv/bin/python --version           # Python 3.12.x
 ```
 
@@ -101,7 +101,8 @@ $PY tools/sync_core.py --check     # дрейф vendor-кода детекта �
 
 Релизная сборка: `$PY tools/build_app.py` + `$PY tools/build_dmg.py`
 (номер сборки растёт на каждой сборке, папки `v<версия>+b<NN>` не
-перезаписываются). Версия `0.2.2` — текущая линия: минимальная ОС
+перезаписываются). Версия `1.0.0` — новое окно в стиле SteadyTakes 3.0.
+В линии 0.2.2 минимальная ОС
 опущена до macOS 12 (PySide6 6.9.3 вместо 6.12), плюс синхронизированный
 детект гаммы (Canon Log 2/3, дроны DJI), прокси камер всех поддержанных
 форматов, авто-определение карт и сквозная нумерация камер. Версия `0.1.0`

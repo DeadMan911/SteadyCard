@@ -6,6 +6,23 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ## [Unreleased / В разработке]
 
+## [1.0.0] — 2026-12-23
+
+### Изменено / Changed
+
+- **RU:** новое окно в стиле SteadyTakes 3.0: слева карта, в центре план с
+  крупными числами, справа папка и копирование; шаги «Карта → План → Копия»,
+  одна главная кнопка на экране. Язык, камеры, формат прокси и фильтр даты
+  звука собраны в «Настройках». Новый значок.
+- **EN:** new window in the SteadyTakes 3.0 look: card on the left, plan with
+  big numbers in the middle, folder and copying on the right; “Card → Plan →
+  Copy” steps and one main button at a time. Language, cameras, proxy layout
+  and the audio date filter moved to Settings. New icon.
+- **RU:** определение камер, имена папок, копирование и сверка не менялись.
+- **EN:** camera detection, folder names, copying and verification are unchanged.
+- **RU:** в инструкции внутри DMG исправлена минимальная система: macOS 12+.
+- **EN:** the guide inside the DMG now states the right minimum: macOS 12+.
+
 ## [0.2.2] — 2026-12-14
 
 Минимальная ОС снижена до macOS 12 (было 26) — только за счёт пина GUI-зависимости.
