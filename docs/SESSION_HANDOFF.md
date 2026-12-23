@@ -4,7 +4,10 @@
 > Стартовая сессия читает этот файл третьим — после `ARCHITECTURE.md` и
 > `PROMPT.md`.
 
-## 2026-12-23 — 1.0.0 b86, кандидат (ждёт ручной приёмки, НЕ опубликован)
+## 2026-12-23 — 1.0.0 b86, ПРИНЯТА владельцем и ОПУБЛИКОВАНА
+
+- Публикация: GitHub Release `v1.0.0` (Latest), https://steadytakes.com/tools.html (RU/EN), Telegram `t.me/steadytakes/74`, VK `wall-244135362_30`.
+- Код в `main`; рабочая копия `*-graphite` и ветка `feature/graphite-ui` удалены.
 
 - Ветка `feature/graphite-ui`: новое окно в стиле SteadyTakes 3.0 (`app/steady_ui.py`, `theme.py`,
   `icons.py`; одинаковые файлы в SteadyColor и SteadyCard, источник темы — SteadyTakes 3.0.0 `15d77b1`).
