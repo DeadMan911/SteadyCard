@@ -85,8 +85,8 @@ def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # no
     # D32: copy verification lives in the right panel as exclusive radios
     assert window._verify_size_radio.isChecked()  # size-only by default (M4)
     assert not window._verify_sha_radio.isChecked()
-    assert window._copy_btn.minimumHeight() == 38
-    assert window._progress.minimumHeight() == 16
+    assert window._copy_btn.minimumHeight() == 40
+    assert window._progress.height() <= 4 or window._progress.maximumHeight() == 4
     # D31: camera families live on the «Настройки» page, not the sidebar
     assert window._settings_toggle.property("nav") is True
     assert window._main_stack.currentIndex() == 0
@@ -100,7 +100,7 @@ def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # no
     assert window.isAncestorOf(window._verify_sha_radio)
     assert not window._sidebar_body.isAncestorOf(window._verify_sha_radio)
     assert window._right_panel.isAncestorOf(window._verify_sha_radio)
-    assert window._right_panel.isAncestorOf(window._language_combo)  # D32: bottom-right
+    assert window._settings_page.isAncestorOf(window._language_combo)
     window._verify_sha_radio.setChecked(True)
     assert window._settings.verify_hashes is True  # radio persists to settings
     assert not window._verify_size_radio.isChecked()  # mutually exclusive (D32)
@@ -235,7 +235,7 @@ def test_audio_date_filter_via_ui(qapp, card: Path, tmp_path: Path, store) -> No
     qapp.processEvents()
     actions = [window._table.item(r, 4).text() for r in range(window._table.rowCount())]
     assert any(a.startswith("Пропустить (") for a in actions)  # D36: localized action
-    assert any(a.startswith("Готово к копированию") for a in actions)  # D38: Статус column
+    assert any(a.startswith("Будет скопирован") for a in actions)  # D38: Статус column
     window.close()
     i18n.set_language("system")
 
@@ -436,14 +436,15 @@ def test_choose_root_refreshes_plan_to_already_copied(qapp, card: Path, tmp_path
     window._on_scan()  # no destination yet: honest «ready» everywhere
     _pump_worker(qapp, window._worker)
     actions = [window._table.item(r, 4).text() for r in range(window._table.rowCount())]
-    assert actions and all(a.startswith("Готово к копированию") for a in actions)
+    assert actions and all(a.startswith("Будет скопирован") for a in actions)
 
     window._choose_root(root)  # D38: auto re-plan against the destination
     assert window._worker is not None
     _pump_worker(qapp, window._worker)
     actions = [window._table.item(r, 4).text() for r in range(window._table.rowCount())]
     assert all(a == "Уже скопировано" for a in actions)
-    assert "уже скопировано: 3" in window._status.text()
+    assert window._metrics[1].value.text() == "3"  # already copied
+    assert window._metrics[0].value.text() == "0"
     assert window._verify_sha_radio.isEnabled()  # D38: unlocked by destination
     assert not window._copy_btn.isEnabled()  # nothing left to copy
     window.close()
@@ -529,6 +530,33 @@ def test_flow_stages_and_copy_pause_button(qapp, card: Path, tmp_path: Path, sto
     i18n.set_language("system")
 
 
+def test_one_main_button_at_a_time(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
+    root = tmp_path / "shoot"
+    root.mkdir()
+    window = MainWindow(GuiSettings(language="ru"), store=store)
+
+    def main_buttons() -> list:
+        buttons = [window._card_pick, window._choose_root_btn, window._copy_btn]
+        if window._plan_stack.currentIndex() == 0:
+            buttons.append(window._start.button)
+        return [button for button in buttons if button.property("accent")]
+
+    assert main_buttons() == [window._start.button]
+    window._card_edit.setText(str(card))
+    window._on_scan()
+    _pump_worker(qapp, window._worker)
+    assert main_buttons() == [window._choose_root_btn]
+    window._choose_root(root)
+    _pump_worker(qapp, window._worker)
+    assert main_buttons() == [window._copy_btn]
+    window._on_copy()
+    _pump_worker(qapp, window._worker)
+    assert main_buttons() == []
+    assert window._stepper.states == ["done", "done", "done"]
+    window.close()
+    i18n.set_language("system")
+
+
 def test_row_fill_geometry_and_repaint(qapp, card: Path, tmp_path: Path, store) -> None:  # noqa: ANN001
     """D36 (owner): the per-file fill spans the whole row continuously
     (content coordinates, scroll-aware) and progress repaints every
@@ -599,12 +627,12 @@ def test_finished_file_status_flips_during_copy(qapp, card: Path, store) -> None
     _pump_worker(qapp, window._worker)
     rows = window._table.rowCount()
     assert rows >= 2
-    assert window._table.item(0, 4).text().startswith("Готово к копированию")
+    assert window._table.item(0, 4).text().startswith("Будет скопирован")
     window._todo_rows = list(range(rows))
     window._copy_phase = True  # D42: flip only in the copy phase, not probing
     window._on_progress(1, rows, "first")
     assert window._table.item(0, 4).text() == "Уже скопировано"
-    assert window._table.item(1, 4).text().startswith("Готово к копированию")  # not finished yet
+    assert window._table.item(1, 4).text().startswith("Будет скопирован")  # not finished yet
     window.close()
     i18n.set_language("system")
 
@@ -620,7 +648,7 @@ def test_scan_progress_moves_bar_without_flipping_status(qapp, card: Path, store
     window._todo_rows = list(range(window._table.rowCount()))
     window._on_progress(1, 2, "probing")  # probing-phase signal, as the worker sends
     assert window._progress.value() == 500  # bar moved: 1 of 2 probed
-    assert window._table.item(0, 4).text().startswith("Готово к копированию")  # not flipped
+    assert window._table.item(0, 4).text().startswith("Будет скопирован")  # not flipped
     window.close()
     i18n.set_language("system")
 

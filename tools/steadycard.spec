@@ -27,7 +27,10 @@ a = Analysis(
     ["steadycard_app.py"],
     pathex=[_SRC],
     binaries=[],
-    datas=[(os.path.join(_SRC, "mediaingest", "resources", "AppIcon.icns"), "resources")],
+    datas=[
+        (os.path.join(_SRC, "mediaingest", "resources", "AppIcon.icns"), "resources"),
+        (os.path.join(_SRC, "mediaingest", "resources", "ui"), "mediaingest/resources/ui"),
+    ],
     hiddenimports=[
         "PySide6.QtCore",
         "PySide6.QtGui",
@@ -37,6 +40,8 @@ a = Analysis(
         "mediaingest.app.main",
         "mediaingest.app.window",
         "mediaingest.app.theme",
+        "mediaingest.app.icons",
+        "mediaingest.app.steady_ui",
         "mediaingest.app.settings",
         "mediaingest.app.i18n",
         "mediaingest.app.version",

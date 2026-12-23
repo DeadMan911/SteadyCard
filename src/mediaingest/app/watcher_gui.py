@@ -114,7 +114,7 @@ class CardOfferDialog(QDialog):
         body.setSpacing(10)
 
         self._title = QLabel(self)
-        self._title.setObjectName("cardTitle")
+        self._title.setObjectName("title")
         body.addWidget(self._title)
         self._name_btn = QPushButton(self)
         self._name_btn.setProperty("accent", True)
@@ -165,7 +165,7 @@ class CardDialog(QDialog):
         body.setSpacing(8)
 
         self._title = QLabel(self)
-        self._title.setObjectName("cardTitle")
+        self._title.setObjectName("title")
         body.addWidget(self._title)
         self._info = QLabel(self)
         self._info.setObjectName("meta")

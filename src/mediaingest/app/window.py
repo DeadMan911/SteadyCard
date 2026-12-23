@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import cast
 
 from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, QRect, Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QBrush, QCloseEvent, QColor, QDesktopServices, QPainter
+from PySide6.QtGui import QBrush, QCloseEvent, QColor, QDesktopServices, QIcon, QPainter
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -64,10 +64,10 @@ from ..families import FAMILIES, FamilyStatus
 from ..headers import default_families
 from ..watcher import eject_volume
 from . import i18n
-from .about_dialog import app_display_name, app_version
+from . import steady_ui as ui
 from .donate import DonateDialog
 from .settings import GuiSettings, make_settings
-from .theme import ACCENT, SUCCESS, TEXT_FAINT
+from .theme import ACCENT, SUCCESS, TEXT_FAINT, TEXT_MUTED
 from .watcher_gui import CardDialog, CardOfferDialog, WatcherThread
 
 # Strong references to parentless dialogs so they are not garbage-collected
@@ -81,6 +81,26 @@ TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Дата"
 # Canonical strings translated via i18n.t(); the completeness test (test_i18n)
 # checks every one of them has an EN overlay entry.
 UI_STRINGS: tuple[str, ...] = (
+    "Вставьте карту",
+    "Карта разложится по папкам сама",
+    "SteadyCard заметит её и предложит разобрать.",
+    "SteadyCard узнает камеру и дату по самим файлам\nи покажет план до копирования.",
+    "План",
+    "Копия",
+    "Выбрать карту",
+    "Файлы остаются на карте. SteadyCard их только читает.",
+    "к копированию",
+    "пропущено",
+    "объём",
+    "Замечать карту самому",
+    "Создать папку",
+    "Выбрать папку",
+    "Копировать прокси",
+    "Быстрая, по размеру",
+    "Полная, по содержимому",
+    "Берётся только звук за эту дату, видео копируется целиком.",
+    "План готов. Можно копировать.",
+    "План готов. Выберите, куда копировать.",
     "НАЗНАЧЕНИЕ",
     "ИСТОЧНИК",
     "Авто-определение карты",
@@ -107,7 +127,7 @@ UI_STRINGS: tuple[str, ...] = (
     "Назначение не выбрано",
     "Создать…",
     "Выбрать…",
-    "Назначение заблокировано до перезапуска",
+    "Папка закреплена до перезапуска",
     "Прокси (камеры)",
     "Переносить Proxy",
     "Проверять sha256 копий",
@@ -123,7 +143,7 @@ UI_STRINGS: tuple[str, ...] = (
     "Отчёт",
     "Отмена",
     "Пропустить",
-    "Готово к копированию",
+    "Будет скопирован",
     "Пауза",
     "Продолжить",
     "О приложении",
@@ -231,7 +251,7 @@ class _RowProgressDelegate(QStyledItemDelegate):
             # lies within the row-wide filled span (one alpha coat per cell,
             # so cell backgrounds still show through evenly).
             fill = QColor(ACCENT)
-            fill.setAlpha(110)
+            fill.setAlpha(46)
             rect = option.rect
             view = self.parent()
             segment = rect
@@ -380,30 +400,6 @@ class WorkerThread(QThread):
             self.done_fail.emit(str(exc))
 
 
-def _block_header(text: str, parent: QWidget) -> QLabel:
-    """Sidebar block title (SteadyTakes: «ИСТОЧНИК» / «НАЗНАЧЕНИЕ», D30)."""
-    label = QLabel(text, parent)
-    label.setObjectName("cardTitle")
-    label.setContentsMargins(0, 0, 0, 0)
-    return label
-
-
-def _section_header(text: str, parent: QWidget) -> QLabel:
-    """Settings-page section label (SteadyTakes ``_section_header``, D31)."""
-    label = QLabel(text, parent)
-    label.setObjectName("sectionHeader")
-    label.setContentsMargins(0, 8, 0, 0)
-    return label
-
-
-def _row(*widgets: QWidget, stretch_last: bool = True) -> QHBoxLayout:
-    layout = QHBoxLayout()
-    layout.setSpacing(8)
-    for widget in widgets:
-        layout.addWidget(widget, 1 if stretch_last else 0)
-    return layout
-
-
 class MainWindow(QMainWindow):
     def __init__(
         self,
@@ -444,7 +440,8 @@ class MainWindow(QMainWindow):
         if root_dir:
             self._choose_root(Path(root_dir), lock=True)
         self._retranslate()
-        self.resize(1100, self._fit_height())
+        self._start.button.setFocus()
+        self.resize(1280, 760)
         # D49 (owner, 2026-12-13): detection is OFF by default; only the
         # sidebar checkbox (persisted) starts the watcher.  The legacy
         # card-dialog machinery stays for the manual/scripted path.
@@ -452,387 +449,281 @@ class MainWindow(QMainWindow):
             self._start_watcher()
             self._status.setText(i18n.t("Ожидание карты памяти…"))
 
-    def _fit_height(self) -> int:
-        """Startup height fits the whole options card (owner request 2026-12-10)."""
-        hint = self._sidebar_body.sizeHint().height()
-        return max(680, min(hint + 60, 1100))
-
     # ---- construction ------------------------------------------------------
 
     def _build_ui(self) -> None:
-        central = QWidget(self)
+        self.setMinimumSize(1040, 640)
+        central = ui.WindowSurface(self)
         central.setObjectName("centralWidget")
-        # D30: flush SteadyTakes sidebars (no window margins around them).
         layout = QHBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         self.setCentralWidget(central)
-        layout.addWidget(self._build_sidebar(central), 0)
-        # D25/D26 (owner layout, three panels):
-        #   left   — SteadyTakes-style sidebar, «ИСТОЧНИК» block on top;
-        #   middle — Scan/Copy + always-visible progress bar on top, then
-        #            the plan caption and the plan table;
-        #   right  — «НАЗНАЧЕНИЕ» block on top, then «Отчёт»,
-        #            status at the bottom.
-        middle = QWidget(central)
-        middle_layout = QVBoxLayout(middle)
-        middle_layout.setContentsMargins(12, 12, 12, 12)
-        middle_layout.setSpacing(10)  # D31: air between actions, caption, table
-        middle_layout.addWidget(self._build_actions_block(middle))
-        self._plan_caption = QLabel(i18n.t("План не построен"), middle)
-        self._plan_caption.setObjectName("meta")
-        middle_layout.addWidget(self._plan_caption)
-        middle_layout.addWidget(self._build_table(), 1)
-        # D31 (owner, SteadyTakes pattern): the centre column is a stack —
-        # page 0 is the plan table, page 1 the «Настройки» page holding the
-        # camera-family checkboxes (no longer always visible in the sidebar).
-        self._main_stack = QStackedWidget(central)
-        self._main_stack.addWidget(middle)
-        self._main_stack.addWidget(self._build_settings_page(central))
+        # Source on the left, plan in the middle, destination on the right
+        # (D25/D26 owner layout, look of SteadyTakes 3.0.0).
+        layout.addWidget(self._build_sidebar())
+        self._main_stack = QStackedWidget()
+        self._main_stack.setProperty("clear", True)
+        self._main_stack.addWidget(self._build_plan_page())
+        self._main_stack.addWidget(self._build_settings_page())
         layout.addWidget(self._main_stack, 1)
-        layout.addWidget(self._build_right_panel(central), 0)
+        layout.addWidget(self._build_right_panel())
 
-    def _build_root_block(self, parent: QWidget) -> QWidget:
-        """Destination (session root) block, top of the right panel (D26 —
-        restored as its own panel; «Отчёт» sits right below it)."""
-        block = QWidget(parent)
-        block.setObjectName("sidebarBody")  # D31: unpainted container (SteadyTakes)
-        block.setStyleSheet("background: none;")
-        body = QVBoxLayout(block)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(6)
-        self._root_caption = _block_header(i18n.t("НАЗНАЧЕНИЕ"), block)
-        body.addWidget(self._root_caption)
-        self._root_label = QLabel(i18n.t("Назначение не выбрано"), block)
-        self._root_label.setObjectName("meta")  # D31: no outlined pill (SteadyTakes)
-        self._root_label.setWordWrap(True)
-        body.addWidget(self._root_label)
-        self._root_locked_label = QLabel(i18n.t("Назначение заблокировано до перезапуска"), block)
-        self._root_locked_label.setObjectName("meta")
-        self._root_locked_label.setWordWrap(True)  # D35: RU hint clipped in the narrow panel
-        self._root_locked_label.setVisible(False)
-        body.addWidget(self._root_locked_label)
-
-        self._create_root_btn = QPushButton(i18n.t("Создать…"), block)
-        self._choose_root_btn = QPushButton(i18n.t("Выбрать…"), block)
-        # D31: flat nav rows like SteadyTakes export buttons — no box/border.
-        self._create_root_btn.setProperty("nav", True)
-        self._choose_root_btn.setProperty("nav", True)
-        self._create_root_btn.clicked.connect(self._on_create_root)
-        self._choose_root_btn.clicked.connect(self._on_choose_root)
-        # D31: stacked full-width nav rows, like SteadyTakes export buttons.
-        body.addWidget(self._create_root_btn)
-        body.addWidget(self._choose_root_btn)
-        return block
-
-    def _build_sidebar(self, parent: QWidget) -> QFrame:
-        """Left sidebar exactly as in SteadyTakes (D30): a flat dark panel
-        (``#sidebar``, fixed 246 px) — scrollable body on top and a pinned
-        footer below (brand, divider, «О приложении» + version).  There is
-        no options card and no «Опции» heading in SteadyTakes."""
-        sidebar = QFrame(parent)
-        sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(246)
-        root = QVBoxLayout(sidebar)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-
-        scroll = QScrollArea(sidebar)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        scroll.viewport().setObjectName("sidebarViewport")
-        scroll.viewport().setAutoFillBackground(False)
-        card = QWidget()
-        card.setObjectName("sidebarBody")
-        self._sidebar_body = card
-        body = QVBoxLayout(card)
-        body.setContentsMargins(12, 24, 12, 8)  # D32: more air above «ИСТОЧНИК»
-        body.setSpacing(6)
-
-        # D25/D27 (owner layout): «ИСТОЧНИК» first, at the top of the left
-        # panel — the card path gets the full panel width (D27).
-        self._card_caption = _block_header(i18n.t("ИСТОЧНИК"), card)
+    def _build_sidebar(self) -> ui.Sidebar:
+        side = ui.Sidebar()
+        self._sidebar_body = side
+        body = side.body
+        self._card_caption = ui.label("", "cardTitle")
         body.addWidget(self._card_caption)
-        self._card_edit = QLineEdit(card)
+        self._card_pick = QPushButton()
+        self._card_pick.setMinimumHeight(40)
+        self._card_pick.clicked.connect(self._on_pick_card)
+        body.addWidget(self._card_pick)
+        self._card_edit = QLineEdit()
         self._card_edit.setPlaceholderText("/Volumes/…")
         self._card_edit.editingFinished.connect(self._maybe_refresh_plan)  # D38: typed path auto-plans
-        self._card_pick = QPushButton(i18n.t("Выбрать…"), card)
-        self._card_pick.setProperty("nav", True)  # D31: flat row, no box (SteadyTakes)
-        self._card_pick.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._card_pick.clicked.connect(self._on_pick_card)
         body.addWidget(self._card_edit)
-        body.addWidget(self._card_pick)
-        # D49 (owner, 2026-12-13): opt-in automatic card detection.  ON =
-        # the source picker is disabled and every inserted card raises its
-        # own compact dialog (card name / Отмена), one per card in a queue.
-        self._auto_detect = QCheckBox(i18n.t("Авто-определение карты"), card)
-        self._auto_detect.setProperty("exclude", True)
+        # D49 (owner, 2026-12-13): opt-in automatic card detection.
+        self._auto_detect = QCheckBox()
         self._auto_detect.setChecked(self._settings.card_autodetect)
         self._auto_detect.toggled.connect(self._on_auto_detect_toggled)
         body.addWidget(self._auto_detect)
-
-        body.addSpacing(10)  # D31: air between sidebar blocks (SteadyTakes rhythm)
-        self._proxy_caption = QLabel(i18n.t("Прокси (камеры)"), card)
-        self._proxy_caption.setObjectName("cardTitle")
-        body.addWidget(self._proxy_caption)
-        # D31: checkboxes live in their own indented, unpainted box exactly
-        # like SteadyTakes' exclude box — no filled strip behind a row.
-        proxy_box = QWidget(card)
-        proxy_box.setObjectName("sidebarBody")
-        proxy_box.setStyleSheet("background: none;")
-        proxy_lay = QVBoxLayout(proxy_box)
-        proxy_lay.setContentsMargins(0, 2, 0, 2)
-        proxy_lay.setSpacing(2)
-        self._copy_proxy = QCheckBox(i18n.t("Переносить Proxy"), proxy_box)
-        self._copy_proxy.setProperty("exclude", True)  # SteadyTakes option row (D29)
+        self._copy_proxy = QCheckBox()
         self._copy_proxy.setChecked(self._settings.copy_proxy)
         self._copy_proxy.toggled.connect(self._on_copy_proxy_toggled)
-        proxy_lay.addWidget(self._copy_proxy)
-        self._proxy_resolve = QCheckBox(i18n.t("Формат DaVinci Resolve"), proxy_box)
-        self._proxy_resolve.setProperty("exclude", True)
-        self._proxy_resolve.setChecked(self._settings.proxy_resolve)
-        self._proxy_resolve.setEnabled(self._settings.copy_proxy)
-        self._proxy_resolve.toggled.connect(self._on_proxy_resolve_toggled)
-        proxy_lay.addWidget(self._proxy_resolve)
-        # D32: copy verification moved to the right panel («Сверка копий»).
-        body.addWidget(proxy_box)
-
-        # D31: camera-family checkboxes moved to the «Настройки» page
-        # (SteadyTakes pattern) — they no longer crowd the sidebar.
-
-        body.addSpacing(10)
-        self._date_caption = QLabel(i18n.t("Фильтр даты аудио"), card)
-        self._date_caption.setObjectName("cardTitle")
-        self._date_caption.setToolTip(
-            i18n.t(
-                "Оставить в плане только аудио за эту дату записи (из BWF); "
-                "видео копируется целиком; пусто = без фильтра"
-            )
-        )
-        body.addWidget(self._date_caption)
-        self._date_edit = QLineEdit(card)
-        self._date_edit.setPlaceholderText("YYYY-MM-DD")
-        self._date_edit.editingFinished.connect(self._maybe_refresh_plan)  # D38: filter edit re-plans
-        body.addWidget(self._date_edit)
-
-        # D32: «Язык интерфейса» moved to the bottom of the right panel.
-
-        # D31: SteadyTakes settings toggle — a flat checkable nav row that
-        # swaps the centre stack to the «Настройки» page (camera families).
-        body.addSpacing(10)
-        self._settings_toggle = QPushButton(i18n.t("Настройки"), card)
-        self._settings_toggle.setCheckable(True)
-        self._settings_toggle.setChecked(False)
-        self._settings_toggle.setProperty("nav", True)
-        self._settings_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._settings_toggle.setToolTip(i18n.t("Показать/скрыть настройки камер"))
-        self._settings_toggle.clicked.connect(self._on_toggle_settings)
-        body.addWidget(self._settings_toggle)
-
+        body.addWidget(self._copy_proxy)
+        body.addSpacing(8)
+        self._eject_btn = ui.nav_button("", "export")
+        self._eject_btn.clicked.connect(self._on_eject)
+        body.addWidget(self._eject_btn)
         body.addStretch(1)
-        scroll.setWidget(card)
-        root.addWidget(scroll, 1)
 
-        # Pinned sidebar footer (SteadyTakes): brand, divider, then the
-        # «О приложении» nav row with the version on the right (D30).
-        footer = QWidget(sidebar)
-        footer.setObjectName("sidebarFooter")
-        footer_layout = QVBoxLayout(footer)
-        footer_layout.setContentsMargins(12, 6, 12, 8)
-        footer_layout.setSpacing(4)
-        brand = QLabel(app_display_name(), footer)
-        brand.setObjectName("title")
-        footer_layout.addWidget(brand)
-        divider = QFrame(footer)
+        divider = QFrame()
         divider.setObjectName("divider")
         divider.setFixedHeight(1)
-        footer_layout.addWidget(divider)
-        self._about_btn = QPushButton(i18n.t("О приложении"), footer)
-        self._about_btn.setProperty("nav", True)
-        self._about_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._about_btn.setToolTip(i18n.t("О приложении: версия и ссылки"))
+        body.addWidget(divider)
+        self._settings_toggle = ui.nav_button("", "settings")
+        self._settings_toggle.setCheckable(True)
+        self._settings_toggle.clicked.connect(self._on_toggle_settings)
+        body.addWidget(self._settings_toggle)
+        self._about_btn = ui.nav_button("", "help")
         self._about_btn.clicked.connect(self._open_about_dialog)
-        version_label = QLabel(app_version(), footer)
-        version_label.setObjectName("navValue")
-        about_row = QHBoxLayout()
-        about_row.setContentsMargins(0, 0, 0, 0)
-        about_row.setSpacing(6)
-        about_row.addWidget(self._about_btn, 1)
-        about_row.addWidget(version_label)
-        footer_layout.addLayout(about_row)
-        root.addWidget(footer)
-        return sidebar
+        body.addWidget(self._about_btn)
+        return side
 
-    def _build_settings_page(self, parent: QWidget) -> QWidget:
-        """«Настройки» page (D31), mirroring SteadyTakes: a scrollable form
-        (24 px margins, 16 px rhythm, section header + card) swapped into
-        the centre stack by the sidebar toggle.  Holds the camera-family
-        checkboxes that used to crowd the sidebar."""
-        page = QWidget(parent)
+    def _build_plan_page(self) -> QWidget:
+        page = QWidget()
+        page.setProperty("clear", True)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(20, 14, 20, 10)
+        layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        self._title = ui.label("SteadyCard", "title")
+        self._plan_caption = ui.label("", "meta")
+        names.addWidget(self._title)
+        names.addWidget(self._plan_caption)
+        header.addLayout(names, 1)
+        self._stepper = ui.Stepper()
+        header.addWidget(self._stepper)
+        layout.addLayout(header)
+
+        self._plan_stack = QStackedWidget()
+        self._plan_stack.setProperty("clear", True)
+        self._start = ui.StartPanel("folder")
+        self._start.button.clicked.connect(self._on_pick_card)
+        self._plan_stack.addWidget(self._start)
+        result = QWidget()
+        result.setProperty("clear", True)
+        box = QVBoxLayout(result)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(12)
+        summary = QFrame()
+        summary.setObjectName("card")
+        row = QHBoxLayout(summary)
+        row.setContentsMargins(20, 12, 20, 14)
+        row.setSpacing(44)
+        self._metrics = (
+            ui.Metric(ACCENT, soft=False),
+            ui.Metric(SUCCESS),
+            ui.Metric(TEXT_FAINT),
+            ui.Metric(),
+        )
+        for metric in self._metrics:
+            row.addWidget(metric)
+        row.addStretch(1)
+        box.addWidget(summary)
+        table_card = QFrame()
+        table_card.setObjectName("card")
+        inner = QVBoxLayout(table_card)
+        inner.setContentsMargins(8, 6, 8, 8)
+        inner.addWidget(self._build_table())
+        box.addWidget(table_card, 1)
+        self._plan_stack.addWidget(result)
+        layout.addWidget(self._plan_stack, 1)
+
+        self._progress = QProgressBar()
+        self._progress.setFixedHeight(4)
+        self._progress.setTextVisible(False)
+        self._progress.setEnabled(False)  # visible but inactive when idle (D25)
+        layout.addWidget(self._progress)
+        self._status = ui.label("", "statusText", wrap=True)
+        layout.addWidget(self._status)
+        return page
+
+    def _build_settings_page(self) -> QWidget:
+        """Rare options: cameras, proxy layout, audio date, language."""
+        page = QWidget()
+        page.setProperty("clear", True)
         self._settings_page = page
-        page_lay = QVBoxLayout(page)
-        page_lay.setContentsMargins(0, 0, 0, 0)
-        page_lay.setSpacing(0)
-        scroll = QScrollArea(page)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.viewport().setAutoFillBackground(False)
         content = QWidget()
-        lay = QVBoxLayout(content)
-        lay.setContentsMargins(24, 24, 24, 24)
-        lay.setSpacing(16)
+        content.setProperty("clear", True)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(24, 18, 24, 24)
+        layout.setSpacing(12)
+        self._settings_title = ui.label("", "pageTitle")
+        layout.addWidget(self._settings_title)
 
-        self._families_caption = _section_header(i18n.t("Производители камер"), content)
-        self._families_caption.setToolTip(
-            i18n.t("Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown")
-        )
-        lay.addWidget(self._families_caption)
+        def section() -> tuple[QLabel, QVBoxLayout]:
+            card = QFrame()
+            card.setObjectName("card")
+            card.setMaximumWidth(640)
+            inner = QVBoxLayout(card)
+            inner.setContentsMargins(18, 14, 18, 14)
+            inner.setSpacing(6)
+            caption = ui.label("", "sectionHeader")
+            inner.addWidget(caption)
+            layout.addWidget(card)
+            return caption, inner
 
-        card = QFrame(content)
-        card.setObjectName("card")
-        card.setMaximumWidth(760)
-        card_lay = QVBoxLayout(card)
-        card_lay.setContentsMargins(12, 10, 12, 10)
-        card_lay.setSpacing(8)
-        self._families_hint = QLabel(
-            i18n.t("Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown"),
-            card,
-        )
-        self._families_hint.setObjectName("meta")
-        self._families_hint.setWordWrap(True)
-        card_lay.addWidget(self._families_hint)
+        self._language_caption, box = section()
+        self._language_combo = QComboBox()
+        self._language_combo.setMaximumWidth(260)
+        for mode, name in i18n.LANGUAGES:
+            self._language_combo.addItem(i18n.t(name), mode)
+        self._language_combo.setCurrentIndex(max(self._language_combo.findData(self._settings.language), 0))
+        self._language_combo.currentIndexChanged.connect(self._on_language_changed)
+        box.addWidget(self._language_combo)
+
+        self._families_caption, box = section()
         self._family_checks: dict[str, QCheckBox] = {}
         for info in FAMILIES.values():
-            check = QCheckBox(i18n.t(info.label), card)
-            check.setProperty("exclude", True)
+            check = QCheckBox(i18n.t(info.label))
             check.setChecked(info.status is FamilyStatus.READY and info.default_enabled)
             check.setProperty("detectorReady", info.status is FamilyStatus.READY)  # D38 flow enablement
             check.toggled.connect(lambda _checked=False: self._maybe_refresh_plan())
             if info.status is not FamilyStatus.READY:
                 check.setEnabled(False)
-                check.setText(f"{i18n.t(info.label)}{i18n.t(' (нужен образец)')}")
                 check.setToolTip(i18n.t("Детектор ждёт живой образец камеры — до него честный unknown"))
             self._family_checks[info.family_id] = check
-            card_lay.addWidget(check)
-        lay.addWidget(card)
-        lay.addStretch(1)
+            box.addWidget(check)
 
+        self._proxy_caption, box = section()
+        self._proxy_resolve = QCheckBox()
+        self._proxy_resolve.setChecked(self._settings.proxy_resolve)
+        self._proxy_resolve.toggled.connect(self._on_proxy_resolve_toggled)
+        box.addWidget(self._proxy_resolve)
+        self._proxy_hint = ui.label("", "meta", wrap=True)
+        box.addWidget(self._proxy_hint)
+
+        self._date_caption, box = section()
+        self._date_edit = QLineEdit()
+        self._date_edit.setMaximumWidth(260)
+        self._date_edit.setPlaceholderText("YYYY-MM-DD")
+        self._date_edit.editingFinished.connect(self._on_date_edited)  # D38: filter edit re-plans
+        box.addWidget(self._date_edit)
+        self._date_hint = ui.label("", "meta", wrap=True)
+        box.addWidget(self._date_hint)
+        layout.addStretch(1)
         scroll.setWidget(content)
-        page_lay.addWidget(scroll)
+        outer.addWidget(scroll)
         return page
+
+    def _on_date_edited(self) -> None:
+        self._maybe_refresh_plan()
+        self._update_flow_state()
 
     def _on_toggle_settings(self) -> None:
         """SteadyTakes pattern (D31): swap the centre stack page."""
         show = self._settings_toggle.isChecked()
         self._main_stack.setCurrentIndex(1 if show else 0)
+        self._update_flow_state()
 
     def _build_table(self) -> QTableWidget:
         self._table = QTableWidget(0, len(TABLE_HEADERS), self)
         self._table.setObjectName("planTable")
         self._table.verticalHeader().setVisible(False)
-        self._table.horizontalHeader().setStretchLastSection(True)
+        self._table.verticalHeader().setDefaultSectionSize(36)
+        self._table.setShowGrid(False)
+        self._table.setWordWrap(False)
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self._table.setAlternatingRowColors(True)
+        header = self._table.horizontalHeader()
+        header.setStretchLastSection(True)
+        header.setHighlightSections(False)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
         self._row_delegate = _RowProgressDelegate(self._table)
         self._table.setItemDelegate(self._row_delegate)  # D33: per-file fill
         return self._table
 
-    def _build_actions_block(self, parent: QWidget) -> QWidget:
-        """Copy/Pause + Cancel at the top of the middle window, progress bar
-        under them (D38 owner flow — no manual «Сканировать» button: picking
-        a source (or changing options) re-plans automatically; ``_on_scan``
-        remains the internal/carded-dialog re-plan entry).  The same primary
-        button reads «Копировать» → «Пауза» → «Продолжить» by state."""
-        block = QWidget(parent)
-        body = QVBoxLayout(block)
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(6)
-        self._copy_btn = QPushButton(i18n.t("Копировать"), block)
-        self._copy_btn.setMinimumHeight(38)
-        self._copy_btn.setProperty("accent", True)
+    def _build_right_panel(self) -> ui.Sidebar:
+        """Destination folder, then the only copy button, then how to verify."""
+        side = ui.Sidebar(right=True)
+        self._right_panel = side
+        body = side.body
+        self._root_caption = ui.label("", "cardTitle")
+        body.addWidget(self._root_caption)
+        self._choose_root_btn = QPushButton()
+        self._choose_root_btn.setMinimumHeight(40)
+        self._choose_root_btn.clicked.connect(self._on_choose_root)
+        body.addWidget(self._choose_root_btn)
+        self._create_root_btn = ui.nav_button("", "folder")
+        self._create_root_btn.clicked.connect(self._on_create_root)
+        body.addWidget(self._create_root_btn)
+        self._root_label = ui.label("", "rowValue", wrap=True)
+        body.addWidget(self._root_label)
+        self._root_locked_label = ui.label("", "meta", wrap=True)
+        self._root_locked_label.setVisible(False)
+        body.addWidget(self._root_locked_label)
+        body.addSpacing(8)
+
+        # D38: the same button reads «Копировать» → «Пауза» → «Продолжить».
+        self._copy_btn = QPushButton()
+        self._copy_btn.setMinimumHeight(40)
         self._copy_btn.clicked.connect(self._on_copy_action)
-        self._cancel_btn = QPushButton(i18n.t("Отмена"), block)
-        self._cancel_btn.setMinimumHeight(38)
+        body.addWidget(self._copy_btn)
+        self._cancel_btn = QPushButton()
         self._cancel_btn.setVisible(False)
         self._cancel_btn.clicked.connect(self._on_cancel)
-        body.addLayout(_row(self._copy_btn, self._cancel_btn, stretch_last=False))
-        self._progress = QProgressBar(block)
-        self._progress.setMinimumHeight(16)  # SteadyTakes progress height (D29)
-        self._progress.setEnabled(False)  # visible but inactive when idle (D25)
-        body.addWidget(self._progress)
-        return block
+        body.addWidget(self._cancel_btn)
+        body.addSpacing(8)
 
-    def _build_right_panel(self, parent: QWidget) -> QFrame:
-        """Right panel (D26 restored, D30 restyled as SteadyTakes
-        ``#sidebarRight``): «НАЗНАЧЕНИЕ» block on top, then «Сверка копий»
-        (D32: two mutually exclusive radios — sha256 or size only), the
-        «Отчёт» flat nav row, and «Язык интерфейса» pinned at the bottom
-        above the status text (D32)."""
-        column = QFrame(parent)
-        column.setObjectName("sidebarRight")
-        self._right_panel = column
-        column.setFixedWidth(246)
-        body = QVBoxLayout(column)
-        body.setContentsMargins(12, 24, 12, 8)  # D32: more air above «НАЗНАЧЕНИЕ»
-        body.setSpacing(6)
-        body.addWidget(self._build_root_block(column))
-
-        body.addSpacing(10)
-        self._verify_caption = QLabel(i18n.t("Сверка копий"), column)
-        self._verify_caption.setObjectName("cardTitle")
+        self._verify_caption = ui.label("", "sectionHeader")
         body.addWidget(self._verify_caption)
-        verify_box = QWidget(column)
-        verify_box.setObjectName("sidebarBody")
-        verify_box.setStyleSheet("background: none;")
-        verify_lay = QVBoxLayout(verify_box)
-        verify_lay.setContentsMargins(0, 2, 0, 2)
-        verify_lay.setSpacing(2)
-        self._verify_sha_radio = QRadioButton(i18n.t("Проверять sha256 копий"), verify_box)
+        self._verify_size_radio = QRadioButton()
+        self._verify_size_radio.setChecked(not self._settings.verify_hashes)
+        self._verify_sha_radio = QRadioButton()
         self._verify_sha_radio.setChecked(self._settings.verify_hashes)
         self._verify_sha_radio.toggled.connect(self._on_verify_sha_toggled)
-        verify_lay.addWidget(self._verify_sha_radio)
-        self._verify_size_radio = QRadioButton(i18n.t("Проверять только размер"), verify_box)
-        self._verify_size_radio.setChecked(not self._settings.verify_hashes)
-        verify_lay.addWidget(self._verify_size_radio)
-        body.addWidget(verify_box)
-
-        body.addSpacing(8)  # D31: air before the «Отчёт» nav row
-        self._report_btn = QPushButton(i18n.t("Отчёт"), column)
-        self._report_btn.setProperty("nav", True)
-        self._report_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        body.addWidget(self._verify_size_radio)
+        body.addWidget(self._verify_sha_radio)
+        body.addSpacing(8)
+        self._report_btn = ui.nav_button("", "report")
         self._report_btn.clicked.connect(self._on_report)
         body.addWidget(self._report_btn)
-
-        # D49 (owner): eject the card from the main window (right panel).
-        # Enabled only for a mounted /Volumes volume (selected source or a
-        # card currently offered in the watcher dialog).
-        self._eject_btn = QPushButton(i18n.t("Извлечь карту"), column)
-        self._eject_btn.setProperty("nav", True)
-        self._eject_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._eject_btn.clicked.connect(self._on_eject)
-        body.addWidget(self._eject_btn)
         body.addStretch(1)
-
-        # D32: language selector pinned to the bottom of the right panel.
-        body.addSpacing(10)
-        self._language_caption = QLabel(i18n.t("Язык интерфейса"), column)
-        self._language_caption.setObjectName("cardTitle")
-        body.addWidget(self._language_caption)
-        self._language_combo = QComboBox(column)
-        for mode, label in i18n.LANGUAGES:
-            self._language_combo.addItem(i18n.t(label), mode)
-        self._language_combo.setCurrentIndex(max(self._language_combo.findData(self._settings.language), 0))
-        self._language_combo.currentIndexChanged.connect(self._on_language_changed)
-        body.addWidget(self._language_combo)
-        body.addSpacing(10)
-        self._status = QLabel(i18n.t("Готово"), column)
-        self._status.setObjectName("statusText")
-        self._status.setWordWrap(True)
-        body.addWidget(self._status)
-        return column
+        self._safety_note = ui.label("", "meta", wrap=True)
+        body.addWidget(self._safety_note)
+        return side
 
     # ---- behaviors ---------------------------------------------------------
 
@@ -871,8 +762,8 @@ class MainWindow(QMainWindow):
         """Set the session root; ``lock=True`` fixes it until app restart."""
         self._root = root
         self._root_locked = lock
-        self._root_label.setText(str(root))
-        self._root_label.setStyleSheet(f"color: {SUCCESS};")
+        self._root_label.setText(root.name or str(root))
+        self._root_label.setToolTip(str(root))
         self._root_locked_label.setVisible(lock)
         self._create_root_btn.setEnabled(not lock)
         self._choose_root_btn.setEnabled(not lock)
@@ -927,7 +818,8 @@ class MainWindow(QMainWindow):
             text = i18n.t("Прокси: <папка оригинала>/Proxy/<имя оригинала> (расширение прокси)")
         else:
             text = i18n.t("Прокси: соседняя папка «<папка> SUB», имена без изменений")
-        self._proxy_caption.setToolTip(text)
+        self._copy_proxy.setToolTip(text)
+        self._proxy_hint.setText(text)
 
     def _on_verify_sha_toggled(self, checked: bool) -> None:
         """D32: sha256 radio on -> verify_hashes; size radio on -> off."""
@@ -1304,6 +1196,7 @@ class MainWindow(QMainWindow):
             item = self._table.item(row, 4)  # Статус column (D46: Дата inserted at 2)
             if item is not None and not item.text().startswith(i18n.t("Уже скопировано")):
                 item.setText(i18n.t("Уже скопировано"))
+                item.setForeground(QBrush(QColor(SUCCESS)))
                 self._row_delegate.set_fraction(row, 1.0)
                 self._update_row(row)
 
@@ -1356,7 +1249,6 @@ class MainWindow(QMainWindow):
                 self._status.setText(i18n.t("Файлы не найдены"))
                 return
             todo = result.copy_entries()
-            skipped = sum(1 for e in result.entries if e.action == "skip-date")
             before = sum(1 for e in result.entries if e.action == "already-copied")
             shortage = self._space_shortage(result)  # D43: explicit warning
             if shortage is not None:
@@ -1373,13 +1265,14 @@ class MainWindow(QMainWindow):
                 else:
                     self._status.setText(i18n.t("Копировать нечего"))
                 return
-            total = sum(e.size for e in todo)
-            self._status.setText(
-                f"{len(result.entries)} {i18n.files_word(len(result.entries))} · "
-                f"{len(self._deduped_folders(result))} {i18n.t('Папка(и)')} · "
-                f"{total} B · {i18n.t('уже скопировано')}: {before} · "
-                f"{i18n.t('пропущено по дате')}: {skipped}"
-            )
+            if todo:
+                self._status.setText(
+                    i18n.t("План готов. Можно копировать.")
+                    if self._root is not None
+                    else i18n.t("План готов. Выберите, куда копировать.")
+                )
+            else:
+                self._status.setText(i18n.t("Копировать нечего"))
             return
         summary = result
         if summary.cancelled:  # type: ignore[attr-defined]  # D39 (gate M3)
@@ -1457,19 +1350,13 @@ class MainWindow(QMainWindow):
         # the first step, exactly like the destination buttons do next.
         source_highlight = not busy and not auto and not has_card
         self._card_edit.setProperty("flowActive", source_highlight)
-        self._card_edit.style().unpolish(self._card_edit)
-        self._card_edit.style().polish(self._card_edit)
         self._card_pick.setProperty("flowActive", source_highlight)
-        self._card_pick.style().unpolish(self._card_pick)
-        self._card_pick.style().polish(self._card_pick)
         dest_step = not busy and has_card and not self._root_locked
         self._create_root_btn.setEnabled(dest_step)
         self._choose_root_btn.setEnabled(dest_step)
         highlight = dest_step and not has_root
         for btn in (self._create_root_btn, self._choose_root_btn):
             btn.setProperty("flowActive", highlight)
-            btn.style().unpolish(btn)
-            btn.style().polish(btn)
         self._verify_sha_radio.setEnabled(not busy and has_root)
         self._verify_size_radio.setEnabled(not busy and has_root)
         self._copy_proxy.setEnabled(not busy)
@@ -1491,6 +1378,55 @@ class MainWindow(QMainWindow):
             self._copy_btn.setEnabled(
                 not busy and has_card and has_root and todo > 0 and self._space_shortage(self._plan) is None
             )
+
+        self._show_step(has_card=has_card, copying=copying, choose_root=highlight)
+
+    def _show_step(self, *, has_card: bool, copying: bool, choose_root: bool) -> None:
+        """One light button and one active step for the current state."""
+        plan = self._plan
+        auto = self._settings.card_autodetect
+        on_start = not has_card and plan is None
+        self._plan_stack.setCurrentIndex(0 if on_start else 1)
+        card = self._current_card()
+        self._title.setText(card.name if card is not None else "SteadyCard")
+        self._start.title.setText(i18n.t("Вставьте карту" if auto else "Карта разложится по папкам сама"))
+        self._start.text.setText(
+            i18n.t("SteadyCard заметит её и предложит разобрать.")
+            if auto
+            else i18n.t("SteadyCard узнает камеру и дату по самим файлам\nи покажет план до копирования.")
+        )
+        self._start.button.setVisible(not auto)
+        start_visible = on_start and not auto and self._main_stack.currentIndex() == 0
+        self._create_root_btn.setVisible(not self._root_locked)
+        self._choose_root_btn.setVisible(not self._root_locked)
+        ui.set_accent(self._start.button, True, "folder")
+        ui.set_accent(self._card_pick, on_start and not auto and not start_visible, "folder")
+        ui.set_accent(self._choose_root_btn, choose_root and plan is not None, "open")
+        ui.set_accent(self._copy_btn, not copying and self._copy_btn.isEnabled(), "" if copying else "save")
+        if copying:
+            self._copy_btn.setIcon(QIcon())
+
+        date_filter = self._date_filter()
+        text = i18n.t("Настройки")
+        self._settings_toggle.setText(f"{text} · {date_filter}" if date_filter else text)
+
+        if on_start:
+            states = (ui.ACTIVE, ui.PENDING, ui.PENDING)
+        elif plan is None or not plan.entries:
+            states = (ui.DONE, ui.ACTIVE, ui.PENDING)
+        elif copying or plan.copy_entries():
+            states = (ui.DONE, ui.DONE, ui.ACTIVE)
+        else:
+            states = (ui.DONE, ui.DONE, ui.DONE)
+        self._stepper.set_states(*states)
+
+    def _update_metrics(self, plan: CopyPlan) -> None:
+        todo = plan.copy_entries()
+        before = sum(1 for entry in plan.entries if entry.action == "already-copied")
+        values = (len(todo), before, len(plan.entries) - len(todo) - before)
+        for metric, value in zip(self._metrics, values, strict=False):
+            metric.value.setText(str(value))
+        self._metrics[3].value.setText(i18n.format_size(sum(entry.size for entry in todo)))
 
     def _on_cancel(self) -> None:
         if self._worker is not None:
@@ -1521,6 +1457,7 @@ class MainWindow(QMainWindow):
 
     def _fill_table(self, plan: CopyPlan) -> None:
         self._row_delegate.clear()  # D33: a fresh plan starts unfilled
+        self._update_metrics(plan)
         self._copy_row = -1
         self._plan_caption.setText(f"{i18n.t('План для карты')}: {plan.card}")
         self._table.setRowCount(len(plan.entries))
@@ -1536,7 +1473,7 @@ class MainWindow(QMainWindow):
             # tokens (copy/already-copied) read as noise in the RU UI and
             # hid whether a file was already copied.
             if entry.action == "copy":
-                action = i18n.t("Готово к копированию")  # D38 (owner): Статус column
+                action = i18n.t("Будет скопирован")  # D38 (owner): Статус column
             elif entry.action == "already-copied":
                 action = i18n.t("Уже скопировано")
             else:
@@ -1552,49 +1489,70 @@ class MainWindow(QMainWindow):
                 for facet, reason in sorted(entry.unknown_reasons.items()):
                     action += f" · {facet}: {i18n.t_reason(reason)}"
             item = QTableWidgetItem(action)
-            item.setForeground(QBrush(QColor(TEXT_FAINT)))
+            colors = {"copy": ACCENT, "already-copied": SUCCESS}
+            item.setForeground(QBrush(QColor(colors.get(entry.action, TEXT_FAINT))))
+            item.setToolTip(action)
             self._table.setItem(row, 4, item)
+            for column in (1, 2, 3):
+                cell = self._table.item(row, column)
+                if cell is not None:
+                    cell.setForeground(QBrush(QColor(TEXT_MUTED)))
         self._table.resizeColumnsToContents()
+        for column in range(self._table.columnCount() - 1):
+            self._table.setColumnWidth(column, min(self._table.columnWidth(column) + 4, 260))
 
     # ---- retranslate -------------------------------------------------------
 
     def _retranslate(self) -> None:
         self.setWindowTitle(i18n.t("SteadyCard — сортировка карт памяти"))
+        self._stepper.set_titles(i18n.t("Карта"), i18n.t("План"), i18n.t("Копия"))
+        self._start.button.setText(i18n.t("Выбрать карту"))
+        self._start.note.setText(i18n.t("Файлы остаются на карте. SteadyCard их только читает."))
+        self._safety_note.setText(i18n.t("Файлы остаются на карте. SteadyCard их только читает."))
+        for metric, text in zip(
+            self._metrics, ("к копированию", "уже скопировано", "пропущено", "объём"), strict=True
+        ):
+            metric.caption.setText(i18n.t(text))
         self._cancel_btn.setText(i18n.t("Отмена"))  # copy button text: flow state (D38)
         self._report_btn.setText(i18n.t("Отчёт"))
         self._eject_btn.setText(i18n.t("Извлечь карту"))
-        self._auto_detect.setText(i18n.t("Авто-определение карты"))
-        self._create_root_btn.setText(i18n.t("Создать…"))
-        self._choose_root_btn.setText(i18n.t("Выбрать…"))
-        self._card_pick.setText(i18n.t("Выбрать…"))
+        self._auto_detect.setText(i18n.t("Замечать карту самому"))
+        self._create_root_btn.setText(i18n.t("Создать папку"))
+        self._choose_root_btn.setText(i18n.t("Выбрать папку"))
+        self._card_pick.setText(i18n.t("Выбрать карту"))
         self._proxy_caption.setText(i18n.t("Прокси (камеры)"))
-        self._copy_proxy.setText(i18n.t("Переносить Proxy"))
+        self._copy_proxy.setText(i18n.t("Копировать прокси"))
         self._proxy_resolve.setText(i18n.t("Формат DaVinci Resolve"))
         self._verify_caption.setText(i18n.t("Сверка копий"))
-        self._verify_sha_radio.setText(i18n.t("Проверять sha256 копий"))
-        self._verify_size_radio.setText(i18n.t("Проверять только размер"))
+        self._verify_size_radio.setText(i18n.t("Быстрая, по размеру"))
+        self._verify_sha_radio.setText(i18n.t("Полная, по содержимому"))
+        self._verify_sha_radio.setToolTip(i18n.t("Проверять sha256 копий"))
         self._card_caption.setText(i18n.t("ИСТОЧНИК"))
         self._root_caption.setText(i18n.t("НАЗНАЧЕНИЕ"))
         self._about_btn.setText(i18n.t("О приложении"))
-        self._settings_toggle.setText(i18n.t("Настройки"))
+        self._settings_title.setText(i18n.t("Настройки"))
         self._date_caption.setText(i18n.t("Фильтр даты аудио"))
+        self._date_hint.setText(i18n.t("Берётся только звук за эту дату, видео копируется целиком."))
         self._language_caption.setText(i18n.t("Язык интерфейса"))
+        for i, (_mode, name) in enumerate(i18n.LANGUAGES):
+            self._language_combo.setItemText(i, i18n.t(name))
         self._families_caption.setText(i18n.t("Производители камер"))
-        self._families_hint.setText(
-            i18n.t("Каких вендоров искать в метаданных файлов; выключенное семейство даёт честный unknown")
-        )
         for info in FAMILIES.values():
             suffix = i18n.t(" (нужен образец)") if info.status is not FamilyStatus.READY else ""
             self._family_checks[info.family_id].setText(f"{i18n.t(info.label)}{suffix}")
         self._update_proxy_hint()
-        self._root_locked_label.setText(i18n.t("Назначение заблокировано до перезапуска"))
-        self._root_label.setText(str(self._root) if self._root else i18n.t("Назначение не выбрано"))
+        self._root_locked_label.setText(i18n.t("Папка закреплена до перезапуска"))
+        self._root_label.setText(
+            (self._root.name or str(self._root)) if self._root else i18n.t("Назначение не выбрано")
+        )
         self._plan_caption.setText(
             f"{i18n.t('План для карты')}: {self._plan.card}"
             if self._plan is not None
             else i18n.t("План не построен")
         )
         self._table.setHorizontalHeaderLabels([i18n.t(h) for h in TABLE_HEADERS])
+        if self._plan is not None:
+            self._fill_table(self._plan)
         # D39 (gate M4): a language switch mid-copy must not claim «Готово».
         if self._paused:
             self._status.setText(i18n.t("Пауза"))
