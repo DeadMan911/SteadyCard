@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-25T22:24:44+03:00",
+  "branch": "main",
+  "head": "0028d9791420d35581739cc680a247bae6ce3550",
+  "head_short": "0028d97",
+  "working_tree_clean": true,
+  "working_tree_short": [],
+  "recent_commits": [
+    "0028d97 docs: 1.0.0 Graphite window (D55), shared GUI files note, steady-color path in PROMPT",
+    "0a30426 docs: 1.0.0 published",
+    "1616ca1 fix(typing): QStyleOptionViewItem.rect needs ignore on PySide6 6.9 stubs (mypy gate green)",
+    "f2a0e97 docs: 1.0.0 candidate handoff",
+    "76c9931 release: v1.0.0 candidate — version, changelog, guides"
+  ],
+  "task": "SteadyCard 1.0.0 — сохранение и чистка (2026-12-25)",
+  "status": "stable 1.0.0 (b86), опубликован; рабочее дерево чистое",
+  "completed": [
+    "1.0.0 «Графит» опубликован: GitHub Latest, tools.html RU/EN, TG 74, VK 30",
+    "Документация: AGENTS (окно «Графит»), PROMPT (steady-color), ARCHITECTURE D55",
+    "KB: publisher.md, steadytakes_distribution.md; skill publisher — общие GUI-файлы",
+    "Чистка: builds оставлены v1.0.0+b86 и v0.2.2+b85 (350 МБ); удалены старые сборки/кэши; Content — убраны v0.2.1 и дубли 0.2.0",
+    "NAS: бандлы steadycard, publisher, opencode-config, opencode-knowledge, Content, builds"
+  ],
+  "verified": [
+    "pytest 224 passed; ruff/format/mypy чисто",
+    "minos ≤ 12.0 по всем 104 Mach-O; codesign ad-hoc OK; DMG VALID"
+  ],
+  "tests": "",
+  "artifacts": [
+    {
+      "path": "tools/builds/v1.0.0+b86/SteadyCard-1.0.0+b86.dmg",
+      "exists": true,
+      "size": 43922004,
+      "sha256": "372f04d1a06fd76154ad6cbe8e4a1335d26e86ef9e8451c9a0679579fa1694a0"
+    }
+  ],
+  "reports": [],
+  "open_questions": [],
+  "next_steps": [
+    "ручная проверка 1.0.0 на реальной карте памяти",
+    "YouTube RU/EN 0.2.0 видео (private zWToZXlXyNo / L7Ld2pOn_ag) — ждут OK владельца"
+  ],
+  "notes": "",
+  "doc_checks": {
+    "changelog": false,
+    "build_log": false,
+    "project_status": false,
+    "handoff": true
+  },
+  "warnings": [],
+  "history": []
+}

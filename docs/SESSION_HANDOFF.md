@@ -1,3 +1,29 @@
+## СЕССИЯ 2026-12-25 22:24 — SteadyCard 1.0.0 — сохранение и чистка (2026-12-25)
+
+Ветка `main` · HEAD `0028d97` · рабочее дерево: чисто
+
+**Статус:** stable 1.0.0 (b86), опубликован; рабочее дерево чистое
+
+**Сделано:**
+- 1.0.0 «Графит» опубликован: GitHub Latest, tools.html RU/EN, TG 74, VK 30
+- Документация: AGENTS (окно «Графит»), PROMPT (steady-color), ARCHITECTURE D55
+- KB: publisher.md, steadytakes_distribution.md; skill publisher — общие GUI-файлы
+- Чистка: builds оставлены v1.0.0+b86 и v0.2.2+b85 (350 МБ); удалены старые сборки/кэши; Content — убраны v0.2.1 и дубли 0.2.0
+- NAS: бандлы steadycard, publisher, opencode-config, opencode-knowledge, Content, builds
+
+**Проверено:**
+- pytest 224 passed; ruff/format/mypy чисто
+- minos ≤ 12.0 по всем 104 Mach-O; codesign ad-hoc OK; DMG VALID
+
+**Артефакты:**
+- `tools/builds/v1.0.0+b86/SteadyCard-1.0.0+b86.dmg` — 43922004 B, sha256 `372f04d1a06fd76154ad6cbe8e4a1335d26e86ef9e8451c9a0679579fa1694a0`
+
+**Следующие шаги:**
+- ручная проверка 1.0.0 на реальной карте памяти
+- YouTube RU/EN 0.2.0 видео (private zWToZXlXyNo / L7Ld2pOn_ag) — ждут OK владельца
+
+---
+
 # SESSION_HANDOFF — MediaIngest
 
 > Обновляется после каждого майлстоуна (дисциплина соседнего проекта).
