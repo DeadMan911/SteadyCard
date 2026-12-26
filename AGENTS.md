@@ -56,6 +56,7 @@
    (второй аудит), `openrouter/z-ai/glm-5.4` (planning), `openrouter/qwen/qwen4-max`, `openrouter/qwen/qwen3.8-flash`,
    `openrouter/anthropic/claude-opus-5.6` / `claude-sonnet-5.6` (вручную, не трогать).
    **GLM-5.4, Qwen4-Max, Qwen3.8-Flash — не использовать на Go Plus (только OpenRouter).**
+   **ChatGPT Plus (провайдер `openai`):** `gpt-6.3-astra` — сложные задачи/аудит/архитектура; `gpt-6.2-sol` — средние; `gpt-6.1-terra` — лёгкие/частые; `gpt-6-luna` — массовые/fallback ($20/мес, лимиты 5ч/неделя).
    Бесплатные модели — как есть; новые провайдеры не подключаем.
 5. **oMLX (локальные модели) — только крайний резерв** при недоступности
    opencode-go/OpenRouter/free. Не использовать для комитетов, аудитов,
