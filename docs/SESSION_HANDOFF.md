@@ -1,3 +1,35 @@
+## СЕССИЯ 2026-12-28 08:49 — SteadyCard 1.0.1 (b87) — сохранение и передача публикации
+
+Ветка `main` · HEAD `0fa72a6` · рабочее дерево: чисто
+
+**Статус:** 1.0.1 b87 принята владельцем, передана агенту Publisher Main на полный цикл публикации; рабочее дерево чистое
+
+**Сделано:**
+- Убран пункт «Создать папку» (справа только «Выбрать папку»); фильтр даты аудио перенесён из «Настроек» в левую панель
+- DMG-установщик оформлен как у SteadyTakes (фон 900×652 ±2x, окно 900×680, иконки 160 pt, стрелка, тёмный двуязычный гайд How to install SteadyCard.html)
+- Документация: CHANGELOG [1.0.1], ARCHITECTURE D56/D57, AGENTS, README, скриншоты и mockups
+- KB: MASTER_CONTEXT, projects/publisher.md, projects/steadytakes_distribution.md + бэкап research/backup_steadycard_1_0_1_2026-12-28; skills publisher/release-app-audit
+- Релиз: main 0fa72a6 + тег v1.0.1 запушены; staging Content/steadycard/github/2026-12-28 (DMG/zip/SHA256SUMS/RELEASE-NOTES-v1.0.1.md)
+- Публикация передана агенту Publisher Main 38b62888-ff04-4dec-9517-44da19148f13 (полный цикл: GitHub Release, сайт tools RU/EN, TG, VK)
+
+**Проверено:**
+- pytest 224 passed; ruff/format/mypy чисто
+- minos ≤ 12.0; codesign ad-hoc OK; CFBundleShortVersionString 1.0.1; CFBundleVersion 87; hdiutil verify VALID
+- Finder: bounds 900×680, icon size 160, text size 15, позиции {230,260}/{670,260}/{450,500}, без скроллбара
+
+**Тесты:** 224 passed
+
+**Артефакты:**
+- `tools/builds/v1.0.1+b87/SteadyCard-1.0.1+b87.dmg` — 38557522 B, sha256 `74451fae67b649e9d6c516d2660f447aebd7b7e5302c9b495f92a4178d14fb6b`
+- `tools/builds/v1.0.1+b87/SteadyCard-1.0.1+b87.zip` — 38567902 B, sha256 `35c7d08d803040651c32f3b6bd21870e11afaa4bd34375fcdbcb6778c7d7f165`
+
+**Следующие шаги:**
+- Агент Publisher Main публикует 1.0.1 (GitHub Release v1.0.1, сайт tools RU/EN, TG, VK)
+
+**Заметка:** tools/build_number.txt = 88 (следующий b88); staging ~/Development/Content/steadycard/github/2026-12-28/
+
+---
+
 ## СЕССИЯ 2026-12-25 22:24 — SteadyCard 1.0.0 — сохранение и чистка (2026-12-25)
 
 Ветка `main` · HEAD `0028d97` · рабочее дерево: чисто
