@@ -32,7 +32,6 @@ _en: dict[str, str] = {
     "пропущено": "skipped",
     "объём": "size",
     "Замечать карту самому": "Notice cards automatically",
-    "Создать папку": "Create folder",
     "Выбрать папку": "Choose folder",
     "Копировать прокси": "Copy proxies",
     "Быстрая, по размеру": "Quick, by size",
@@ -134,9 +133,6 @@ _en: dict[str, str] = {
     "Будет скопирован": "Will be copied",
     "Пауза": "Pause",
     "Продолжить": "Resume",
-    "Имя новой папки назначения:": "New destination folder name:",
-    "Создать назначение": "Create destination",
-    "Не удалось создать папку назначения": "Could not create the destination folder",
     "Отчёт не найден — сначала скопируйте файлы": ("Report not found — copy files first"),
     "Выбор назначения заблокирован до перезапуска приложения": (
         "Destination choice is locked until the app is restarted"

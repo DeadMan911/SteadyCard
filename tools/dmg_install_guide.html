@@ -1,50 +1,137 @@
-<!DOCTYPE html>
-<html lang="ru">
+<!doctype html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>SteadyCard {version} — установка / install</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SteadyCard {version} — Install &amp; First Launch</title>
 <style>
-  body { font-family: -apple-system, system-ui, sans-serif; max-width: 640px; margin: 2em auto; padding: 0 1em; color: #1d1d1f; line-height: 1.5; }
-  h1 { font-size: 1.4em; } h2 { font-size: 1.1em; margin-top: 1.6em; }
-  code { background: #f2f2f4; padding: 0.1em 0.35em; border-radius: 4px; }
-  .note { background: #fff8e5; border: 1px solid #f0dfa0; border-radius: 8px; padding: 0.6em 0.9em; }
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    margin: 0; padding: 40px 20px; background: linear-gradient(#262421, #131212) fixed; color: #f7f3ea;
+  }
+  .card {
+    max-width: 720px; margin: 0 auto; background: linear-gradient(#282624, #201f1e); border: 1px solid #38342f; border-radius: 16px;
+    padding: 32px 34px 28px; box-shadow: 0 18px 50px rgba(0,0,0,.35);
+  }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  .sub { color: #b9b3a9; margin: 0 0 22px; }
+  h2 { font-size: 17px; margin: 26px 0 10px; }
+  ol, ul { padding-left: 22px; margin: 8px 0; }
+  li { margin: 8px 0; }
+  code, .path {
+    background: #393632; border-radius: 6px; padding: 2px 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px;
+  }
+  .step { display: flex; gap: 12px; margin: 14px 0; }
+  .num {
+    flex: 0 0 28px; height: 28px; border-radius: 50%; background: linear-gradient(#fbf2df, #e6d4b1); color: #1d1810;
+    display: grid; place-items: center; font-weight: 600; font-size: 14px;
+  }
+  .note {
+    margin-top: 22px; padding: 14px 16px; border-radius: 10px;
+    background: rgba(240,172,80,.10); border: 1px solid rgba(240,172,80,.35); color: #f3cf9a; font-size: 15px;
+  }
+  .ok { color: #6fe0a8; font-weight: 600; }
+  hr.div { border: 0; border-top: 1px solid #38342f; margin: 34px 0 26px; }
+  .lang { color: #989288; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 4px; }
 </style>
 </head>
 <body>
-<h1>SteadyCard {version}</h1>
+<div class="card">
 
-<h2>Установка (RU)</h2>
-<ol>
-  <li>Перетащите <code>SteadyCard.app</code> в папку <code>Applications</code> (ярлык рядом).</li>
-  <li>Приложение не нотаризовано (beta, ad-hoc подпись): при первом запуске
-      macOS может сказать «невозможно открыть». Правый клик по приложению →
-      «Открыть» → «Открыть» — и всё заработает.</li>
-  <li>Требуется macOS 12+ на Apple Silicon. Python и Homebrew не нужны.</li>
-</ol>
-<p>SteadyCard выгружает карты памяти в дерево папок по метаданным файлов
-(камера, gamma, класс разрешения, звук) и копирует файлы туда. Оригиналы на
-карте не изменяются и не перемещаются — только копирование.</p>
+  <!-- ================= ENGLISH (first) ================= -->
+  <p class="lang">English</p>
+  <h1>SteadyCard {version} — Install &amp; First Launch</h1>
+  <p class="sub">The app is not signed by Apple yet, so macOS will ask for your confirmation on the
+  first launch. This is needed <strong>once</strong>.</p>
 
-<h2>Install (EN)</h2>
-<ol>
-  <li>Drag <code>SteadyCard.app</code> into <code>Applications</code> (shortcut next to it).</li>
-  <li>The app is not notarized (beta, ad-hoc signature): on first launch macOS
-      may refuse to open it. Right-click the app → “Open” → “Open” — that's it.</li>
-  <li>Requires macOS 12+ on Apple Silicon. No Python or Homebrew needed.</li>
-</ol>
-<p>SteadyCard unloads memory cards into a folder tree derived from each
-file's own metadata (camera, gamma, resolution class, audio layout) and
-copies the files there. Originals on the card are never modified. Copying
-Originals on the card are never modified or moved — copy only.</p>
+  <div class="note" style="margin:0 0 22px;background:#312f2c;border-color:#4a4641;color:#f7f3ea">
+    <strong>Requires macOS 12 or later</strong> — a Mac with Apple Silicon.
+    On older macOS versions the app will not launch.
+  </div>
 
-<div class="note">
-  <b>RU:</b> если macOS всё равно блокирует запуск — откройте «Терминал» и выполните
-  <code>xattr -dr com.apple.quarantine /Applications/SteadyCard.app</code>.<br>
-  <b>EN:</b> if macOS still blocks launch, open Terminal and run
-  <code>xattr -dr com.apple.quarantine /Applications/SteadyCard.app</code>.
+  <div class="step"><div class="num">1</div>
+    <div>Drag <strong>SteadyCard.app</strong> into the <span class="path">Applications</span> folder.</div>
+  </div>
+
+  <div class="step"><div class="num">2</div>
+    <div>Open SteadyCard. A warning that the developer cannot be verified appears — just close it.</div>
+  </div>
+
+  <div class="step"><div class="num">3</div>
+    <div>Open <strong>System Settings → Privacy &amp; Security</strong>, scroll down to the
+    “Security” section and click <strong>“Open Anyway”</strong>, then confirm (Touch ID / password).</div>
+  </div>
+
+  <div class="step"><div class="num">4</div>
+    <div>Open SteadyCard again — <span class="ok">done</span>.</div>
+  </div>
+
+  <h2>For advanced users (Terminal)</h2>
+  <p>You can remove the quarantine flag with:</p>
+  <p><code>xattr -dr com.apple.quarantine "/Applications/SteadyCard.app"</code></p>
+
+  <p>SteadyCard reads the camera, date and audio layout from the files themselves,
+  shows the copy plan before copying, and sorts the card into folders. Originals on
+  the card are never modified, moved or renamed — only copied.</p>
+
+  <div class="note">
+    On older macOS (before 15) a right-click on the app → “Open” was enough.
+    On macOS 15 and later use step 3.
+  </div>
+
+  <hr class="div">
+
+  <!-- ================= РУССКИЙ (вторым) ================= -->
+  <p class="lang">Русский</p>
+  <h1>SteadyCard {version} — установка и первый запуск</h1>
+  <p class="sub">Приложение пока не подписано у Apple, поэтому macOS при первом запуске спросит
+  подтверждение. Это делается <strong>один раз</strong>.</p>
+
+  <div class="note" style="margin:0 0 22px;background:#312f2c;border-color:#4a4641;color:#f7f3ea">
+    <strong>Требуется macOS 12 или новее</strong> — Mac с Apple Silicon.
+    На более старых версиях macOS приложение не запустится.
+  </div>
+
+  <div class="step"><div class="num">1</div>
+    <div>Перетащите <strong>SteadyCard.app</strong> в папку <span class="path">Программы</span>
+    (Applications).</div>
+  </div>
+
+  <div class="step"><div class="num">2</div>
+    <div>Откройте SteadyCard. Появится предупреждение, что разработчик не подтверждён —
+    просто закройте его.</div>
+  </div>
+
+  <div class="step"><div class="num">3</div>
+    <div>Откройте <strong>Системные настройки → Конфиденциальность и безопасность</strong>,
+    прокрутите вниз до блока «Безопасность» и нажмите <strong>«Открыть всё равно»</strong>,
+    подтвердите (Touch ID / пароль).</div>
+  </div>
+
+  <div class="step"><div class="num">4</div>
+    <div>Откройте SteadyCard снова — <span class="ok">готово</span>.</div>
+  </div>
+
+  <h2>Для опытных пользователей (Терминал)</h2>
+  <p>Снять метку карантина можно командой:</p>
+  <p><code>xattr -dr com.apple.quarantine "/Applications/SteadyCard.app"</code></p>
+
+  <p>SteadyCard читает камеру, дату и звук из самих файлов, показывает план до
+  копирования и раскладывает карту по папкам. Оригиналы на карте не изменяются,
+  не перемещаются и не переименовываются — только копирование.</p>
+
+  <div class="note">
+    На macOS предыдущих версий (до 15) достаточно было правого клика по приложению → «Открыть».
+    На macOS 15 и новее используйте шаг 3.
+  </div>
 </div>
 
-<p>Поддержка / Support: <a href="https://steadytakes.payform.ru">steadytakes.payform.ru</a> ·
-SteadyTakes@yandex.com</p>
+<p style="max-width:720px;margin:24px auto 0;text-align:center;color:#989288;font-size:14px">
+  Support / Поддержка: <a href="https://steadytakes.payform.ru" style="color:#e6d4b1">steadytakes.payform.ru</a> ·
+  SteadyTakes@yandex.com
+</p>
 </body>
 </html>

@@ -6,6 +6,23 @@ versions match GitHub releases (tags). Every release updates this file.
 
 ## [Unreleased / В разработке]
 
+## [1.0.1] — 2026-12-28
+
+### Изменено / Changed
+
+- **RU:** правая панель: убран пункт «Создать папку» — остался только
+  «Выбрать папку» (стандартный диалог macOS умеет создавать папку).
+- **EN:** right panel: the “Create folder” item is gone — only “Choose
+  folder” remains (the standard macOS dialog can create folders).
+- **RU:** фильтр даты аудио рекордера перенесён из «Настроек» в левую
+  панель, к выбору источника.
+- **EN:** the recorder audio date filter moved from Settings to the left
+  panel next to the source controls.
+- **RU:** DMG-установщик оформлен как у SteadyTakes: тёмный фирменный фон,
+  окно 900×680, иконки 160 pt, стрелка и двуязычная инструкция.
+- **EN:** the DMG installer matches SteadyTakes: dark branded background,
+  900×680 window, 160 pt icons, arrow and bilingual guide.
+
 ## [1.0.0] — 2026-12-23
 
 ### Изменено / Changed

@@ -97,6 +97,30 @@ def test_display_version_without_distinct_build() -> None:
     assert build_dmg.display_version("0.1.0-dev", "0.1.0-dev") == "0.1.0-dev"
 
 
+def test_dmg_branded_layout_contract() -> None:
+    """D57: the DMG is packaged like SteadyTakes — background, 900x680
+    Finder window, 160 pt icons and the bilingual guide below the arrow."""
+    build_dmg = _load("build_dmg_tool", "build_dmg.py")
+    from PIL import Image
+
+    assert build_dmg.GUIDE_NAME == "How to install SteadyCard.html"
+    assert build_dmg.WINDOW_BOUNDS == (100, 100, 1000, 780)
+    assert build_dmg.ICON_SIZE == 160 and build_dmg.TEXT_SIZE == 15
+    assert build_dmg.APP_POSITION == (230, 260)
+    assert build_dmg.APPLICATIONS_POSITION == (670, 260)
+    assert build_dmg.GUIDE_POSITION == (450, 500)
+    with Image.open(build_dmg.BACKGROUND_1X) as one, Image.open(build_dmg.BACKGROUND_2X) as two:
+        assert one.size == (900, 652)
+        assert two.size == (1800, 1304)
+    script = build_dmg.finder_layout_script("SteadyCard 1.0.1+b87")
+    assert 'tell disk "SteadyCard 1.0.1+b87"' in script
+    assert "set icon size of viewOptions to 160" in script
+    assert "set the bounds of container window to {100, 100, 1000, 780}" in script
+    assert 'item "How to install SteadyCard.html"' in script
+    guide = build_dmg.GUIDE.read_text(encoding="utf-8")
+    assert "{version}" in guide and "macOS 12" in guide and "SteadyCard" in guide
+
+
 def test_app_version_includes_stamped_build(monkeypatch: pytest.MonkeyPatch) -> None:
     from mediaingest.app import about_dialog
 

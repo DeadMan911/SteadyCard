@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import threading
 from dataclasses import replace
-from datetime import date
 from pathlib import Path
 from typing import cast
 
@@ -30,11 +29,9 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QMainWindow,
-    QMessageBox,
     QProgressBar,
     QPushButton,
     QRadioButton,
@@ -74,7 +71,7 @@ from .watcher_gui import CardDialog, CardOfferDialog, WatcherThread
 # while visible (the main window may already be closed).
 _DONATE_HOLDER: list[DonateDialog] = []
 
-__all__ = ["MainWindow", "WorkerThread", "default_root_name"]
+__all__ = ["MainWindow", "WorkerThread"]
 
 TABLE_HEADERS: tuple[str, ...] = ("Файл", "Устройство", "Дата", "Папка", "Статус")  # D38 + D46 date (owner)
 
@@ -93,7 +90,6 @@ UI_STRINGS: tuple[str, ...] = (
     "пропущено",
     "объём",
     "Замечать карту самому",
-    "Создать папку",
     "Выбрать папку",
     "Копировать прокси",
     "Быстрая, по размеру",
@@ -174,9 +170,6 @@ UI_STRINGS: tuple[str, ...] = (
     "пропущено по дате",
     "копировать нечего",
     "Копировать нечего",
-    "Имя новой папки назначения:",
-    "Создать назначение",
-    "Не удалось создать папку назначения",
     "Отчёт не найден — сначала скопируйте файлы",
     "Выбор назначения заблокирован до перезапуска приложения",
     "Папка(и)",
@@ -185,11 +178,6 @@ UI_STRINGS: tuple[str, ...] = (
     "Отчёт: проверка размеров",
     "Как в системе",
 )
-
-
-def default_root_name() -> str:
-    """Owner decision (2026-12-10): new shoot root defaults to ``YYYY.MM.DD``."""
-    return date.today().strftime("%Y.%m.%d")
 
 
 def _gb(nbytes: int) -> str:
@@ -494,6 +482,17 @@ class MainWindow(QMainWindow):
         self._copy_proxy.toggled.connect(self._on_copy_proxy_toggled)
         body.addWidget(self._copy_proxy)
         body.addSpacing(8)
+        # D56 (owner): the audio date filter lives beside the source —
+        # recorder date is part of the source choice, not a rare setting.
+        self._date_caption = ui.label("", "sectionHeader")
+        body.addWidget(self._date_caption)
+        self._date_edit = QLineEdit()
+        self._date_edit.setPlaceholderText("YYYY-MM-DD")
+        self._date_edit.editingFinished.connect(self._on_date_edited)  # D38: filter edit re-plans
+        body.addWidget(self._date_edit)
+        self._date_hint = ui.label("", "meta", wrap=True)
+        body.addWidget(self._date_hint)
+        body.addSpacing(8)
         self._eject_btn = ui.nav_button("", "export")
         self._eject_btn.clicked.connect(self._on_eject)
         body.addWidget(self._eject_btn)
@@ -575,7 +574,7 @@ class MainWindow(QMainWindow):
         return page
 
     def _build_settings_page(self) -> QWidget:
-        """Rare options: cameras, proxy layout, audio date, language."""
+        """Rare options: cameras, proxy layout, language."""
         page = QWidget()
         page.setProperty("clear", True)
         self._settings_page = page
@@ -635,14 +634,6 @@ class MainWindow(QMainWindow):
         self._proxy_hint = ui.label("", "meta", wrap=True)
         box.addWidget(self._proxy_hint)
 
-        self._date_caption, box = section()
-        self._date_edit = QLineEdit()
-        self._date_edit.setMaximumWidth(260)
-        self._date_edit.setPlaceholderText("YYYY-MM-DD")
-        self._date_edit.editingFinished.connect(self._on_date_edited)  # D38: filter edit re-plans
-        box.addWidget(self._date_edit)
-        self._date_hint = ui.label("", "meta", wrap=True)
-        box.addWidget(self._date_hint)
         layout.addStretch(1)
         scroll.setWidget(content)
         outer.addWidget(scroll)
@@ -687,9 +678,6 @@ class MainWindow(QMainWindow):
         self._choose_root_btn.setMinimumHeight(40)
         self._choose_root_btn.clicked.connect(self._on_choose_root)
         body.addWidget(self._choose_root_btn)
-        self._create_root_btn = ui.nav_button("", "folder")
-        self._create_root_btn.clicked.connect(self._on_create_root)
-        body.addWidget(self._create_root_btn)
         self._root_label = ui.label("", "rowValue", wrap=True)
         body.addWidget(self._root_label)
         self._root_locked_label = ui.label("", "meta", wrap=True)
@@ -728,29 +716,6 @@ class MainWindow(QMainWindow):
 
     # ---- behaviors ---------------------------------------------------------
 
-    def _on_create_root(self) -> None:
-        if self._root_locked:
-            self._status.setText(i18n.t("Выбор назначения заблокирован до перезапуска приложения"))
-            return
-        parent = QFileDialog.getExistingDirectory(self, i18n.t("Выбрать…"))
-        if not parent:
-            return
-        name, ok = QInputDialog.getText(
-            self,
-            i18n.t("Создать назначение"),
-            i18n.t("Имя новой папки назначения:"),
-            text=default_root_name(),
-        )
-        if not ok:
-            return
-        root = Path(parent) / (name.strip() or default_root_name())
-        try:
-            root.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            QMessageBox.warning(self, i18n.t("Не удалось создать папку назначения"), str(exc))
-            return
-        self._choose_root(root, lock=True)
-
     def _on_choose_root(self) -> None:
         if self._root_locked:
             self._status.setText(i18n.t("Выбор назначения заблокирован до перезапуска приложения"))
@@ -766,7 +731,6 @@ class MainWindow(QMainWindow):
         self._root_label.setText(root.name or str(root))
         self._root_label.setToolTip(str(root))
         self._root_locked_label.setVisible(lock)
-        self._create_root_btn.setEnabled(not lock)
         self._choose_root_btn.setEnabled(not lock)
         self._settings.root_path = str(root)
         self._save_settings()
@@ -1353,11 +1317,9 @@ class MainWindow(QMainWindow):
         self._card_edit.setProperty("flowActive", source_highlight)
         self._card_pick.setProperty("flowActive", source_highlight)
         dest_step = not busy and has_card and not self._root_locked
-        self._create_root_btn.setEnabled(dest_step)
         self._choose_root_btn.setEnabled(dest_step)
         highlight = dest_step and not has_root
-        for btn in (self._create_root_btn, self._choose_root_btn):
-            btn.setProperty("flowActive", highlight)
+        self._choose_root_btn.setProperty("flowActive", highlight)
         self._verify_sha_radio.setEnabled(not busy and has_root)
         self._verify_size_radio.setEnabled(not busy and has_root)
         self._copy_proxy.setEnabled(not busy)
@@ -1398,7 +1360,6 @@ class MainWindow(QMainWindow):
         )
         self._start.button.setVisible(not auto)
         start_visible = on_start and not auto and self._main_stack.currentIndex() == 0
-        self._create_root_btn.setVisible(not self._root_locked)
         self._choose_root_btn.setVisible(not self._root_locked)
         ui.set_accent(self._start.button, True, "folder")
         ui.set_accent(self._card_pick, on_start and not auto and not start_visible, "folder")
@@ -1407,9 +1368,7 @@ class MainWindow(QMainWindow):
         if copying:
             self._copy_btn.setIcon(QIcon())
 
-        date_filter = self._date_filter()
-        text = i18n.t("Настройки")
-        self._settings_toggle.setText(f"{text} · {date_filter}" if date_filter else text)
+        self._settings_toggle.setText(i18n.t("Настройки"))
 
         if on_start:
             states = (ui.ACTIVE, ui.PENDING, ui.PENDING)
@@ -1518,7 +1477,6 @@ class MainWindow(QMainWindow):
         self._report_btn.setText(i18n.t("Отчёт"))
         self._eject_btn.setText(i18n.t("Извлечь карту"))
         self._auto_detect.setText(i18n.t("Замечать карту самому"))
-        self._create_root_btn.setText(i18n.t("Создать папку"))
         self._choose_root_btn.setText(i18n.t("Выбрать папку"))
         self._card_pick.setText(i18n.t("Выбрать карту"))
         self._proxy_caption.setText(i18n.t("Прокси (камеры)"))
@@ -1533,6 +1491,12 @@ class MainWindow(QMainWindow):
         self._about_btn.setText(i18n.t("О приложении"))
         self._settings_title.setText(i18n.t("Настройки"))
         self._date_caption.setText(i18n.t("Фильтр даты аудио"))
+        self._date_edit.setToolTip(
+            i18n.t(
+                "Оставить в плане только аудио за эту дату записи (из BWF); "
+                "видео копируется целиком; пусто = без фильтра"
+            )
+        )
         self._date_hint.setText(i18n.t("Берётся только звук за эту дату, видео копируется целиком."))
         self._language_caption.setText(i18n.t("Язык интерфейса"))
         for i, (_mode, name) in enumerate(i18n.LANGUAGES):

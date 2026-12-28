@@ -17,7 +17,6 @@ from mediaingest.app.window import (
     UI_STRINGS,
     MainWindow,
     _RowProgressDelegate,
-    default_root_name,
 )
 from mediaingest.copyplan import (
     LEDGER_NAME,
@@ -64,12 +63,6 @@ def test_i18n_overlay_is_complete() -> None:
     assert not missing, f"missing EN overlay entries: {missing}"
 
 
-def test_default_root_name_is_iso_date() -> None:
-    from datetime import date
-
-    assert default_root_name() == date.today().strftime("%Y.%m.%d")  # D39 (gate M1)
-
-
 def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # noqa: ANN001
     window = MainWindow(GuiSettings(), store=store)
     assert "SteadyCard" in window.windowTitle()
@@ -101,6 +94,12 @@ def test_window_opens_and_shows_contract(qapp, card: Path, store) -> None:  # no
     assert not window._sidebar_body.isAncestorOf(window._verify_sha_radio)
     assert window._right_panel.isAncestorOf(window._verify_sha_radio)
     assert window._settings_page.isAncestorOf(window._language_combo)
+    # D56 (owner): audio date filter moved from settings to the left panel
+    assert window._sidebar_body.isAncestorOf(window._date_edit)
+    assert window._sidebar_body.isAncestorOf(window._date_caption)
+    assert not window._settings_page.isAncestorOf(window._date_edit)
+    # D56 (owner): «Создать папку» removed — only «Выбрать папку»
+    assert not hasattr(window, "_create_root_btn")
     window._verify_sha_radio.setChecked(True)
     assert window._settings.verify_hashes is True  # radio persists to settings
     assert not window._verify_size_radio.isChecked()  # mutually exclusive (D32)
@@ -118,7 +117,6 @@ def test_root_lock_after_choice(qapp, tmp_path: Path, store) -> None:  # noqa: A
     window = MainWindow(GuiSettings(), store=store, root_dir=str(root))
     assert window._root == root
     assert window._root_locked
-    assert not window._create_root_btn.isEnabled()
     assert not window._choose_root_btn.isEnabled()
     assert window._root_locked_label.isVisibleTo(window) or window._root_locked_label.text()
     window.close()
@@ -489,7 +487,6 @@ def test_flow_stages_and_copy_pause_button(qapp, card: Path, tmp_path: Path, sto
     assert window._card_edit.isEnabled() and window._card_pick.isEnabled()
     assert window._card_pick.property("flowActive") is True
     assert window._card_edit.property("flowActive") is True
-    assert not window._create_root_btn.isEnabled()
     assert not window._choose_root_btn.isEnabled()
     assert not window._verify_sha_radio.isEnabled()
     assert not window._copy_btn.isEnabled()
@@ -500,15 +497,15 @@ def test_flow_stages_and_copy_pause_button(qapp, card: Path, tmp_path: Path, sto
     # stage 1: destination highlighted + enabled, verify still locked;
     # the source glow turned off once a card exists (D40)
     assert window._card_pick.property("flowActive") is False
-    assert window._create_root_btn.isEnabled() and window._choose_root_btn.isEnabled()
-    assert window._create_root_btn.property("flowActive")
+    assert window._choose_root_btn.isEnabled()
+    assert window._choose_root_btn.property("flowActive")
     assert not window._verify_sha_radio.isEnabled()
     assert not window._copy_btn.isEnabled()  # no destination yet
 
     window._choose_root(root)
     _pump_worker(qapp, window._worker)
     assert window._verify_sha_radio.isEnabled()  # «Сверка копий» unlocked (D38)
-    assert not window._create_root_btn.property("flowActive")
+    assert not window._choose_root_btn.property("flowActive")
     assert window._copy_btn.isEnabled()
     assert window._copy_btn.text() == "Копировать"
 
